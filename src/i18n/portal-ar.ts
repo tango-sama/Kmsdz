@@ -106,6 +106,7 @@ export const portalAr = {
     deleteComment: "حذف التعليق",
   },
   users: {
+    exportCsv: "تصدير CSV (بدون كلمات المرور)",
     customersTitle: "الزبائن (حسابات الموقع)",
     customersLead: "أشخاص سجّلوا من الموقع. لا يدخلون إلى فضاء العمل، ويمكنك تعطيل حساباتهم أو حذفها.",
     noCustomers: "لا يوجد زبائن مسجّلون بعد.",

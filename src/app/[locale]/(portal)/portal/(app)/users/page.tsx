@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { KeyRound, Trash2, UserCheck, UserPlus, UserX } from "lucide-react";
+import { Download, KeyRound, Trash2, UserCheck, UserPlus, UserX } from "lucide-react";
 import { getPortalDict, fmtDate } from "@/i18n/portal";
 import { isLocale } from "@/i18n/config";
 import { requireAdmin } from "@/lib/auth/server";
@@ -52,7 +52,7 @@ export default async function UsersPage({ params }: { params: Promise<{ locale: 
 
   return (
     <>
-      <PageTitle title={u.title} lead={u.lead} />
+      <PageTitle title={u.title} lead={u.lead} actions={<a href="/api/portal/users/export" download className="btn btn-outline"><Download className="h-4 w-4" aria-hidden />{u.exportCsv}</a>} />
       <ActionForm action={createUserAction} className="card mb-8 space-y-4 p-5" submitLabel={<><UserPlus className="h-4 w-4" aria-hidden />{u.add}</>} resetOnSuccess>
         <h2 className="font-extrabold">{u.add}</h2>
         <div className="grid gap-4 sm:grid-cols-3">

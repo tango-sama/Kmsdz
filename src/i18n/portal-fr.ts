@@ -108,6 +108,7 @@ export const portalFr: PortalDict = {
     deleteComment: "Supprimer le commentaire",
   },
   users: {
+    exportCsv: "Exporter en CSV (sans mots de passe)",
     customersTitle: "Clients (comptes du site)",
     customersLead: "Personnes inscrites depuis le site. Elles n'accèdent pas à l'espace de travail ; vous pouvez désactiver ou supprimer leur compte.",
     noCustomers: "Aucun client inscrit pour le moment.",

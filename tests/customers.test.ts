@@ -92,3 +92,12 @@ describe("customers are kept out of the portal data", () => {
     assert.ok(!(await listWorkers(admin)).some((w) => w.username.includes("@")));
   });
 });
+
+describe("CSV export", () => {
+  it("escapes quotes/commas/newlines and neutralises spreadsheet formulas", async () => {
+    const { toCsv } = await import("../src/lib/portal/csv.ts");
+    const out = toCsv([["a", 'say "hi", ok', "=HYPERLINK(\"x\")", "+1", "line1\nline2", "عامل"]]);
+    assert.ok(out.startsWith("﻿"));
+    assert.equal(out.slice(1).trim(), `a,"say ""hi"", ok","'=HYPERLINK(""x"")",'+1,"line1\nline2",عامل`);
+  });
+});
