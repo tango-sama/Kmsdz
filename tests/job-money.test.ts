@@ -6,7 +6,7 @@ import { login } from "../src/lib/auth/login.ts";
 import { registerCustomer } from "../src/lib/auth/register.ts";
 import { createUser, deleteUser, listPayers, setActive } from "../src/lib/portal/users.ts";
 import { addWorker, applyForJob, createJob, declineApplication, deleteJob, getJob, getJobShares, hasApplied, listApplications, listJobs, setJobStatus, updateJob, withdrawApplication } from "../src/lib/portal/jobs.ts";
-import { addExpense, addPayment, confirmExpenses, deleteExpense, deletePayment, finishJob, getJobMoney, getJobTotals, getMyExpenses, getMyLabour, getMyMoney, getReceipt, updateExpense } from "../src/lib/portal/job-money.ts";
+import { addExpense, addPayment, confirmExpenses, deleteExpense, deletePayment, finishJob, getJobMoney, getJobTotals, getBalances, getMyExpenses, getMyLabour, getMyMoney, getReceipt, updateExpense } from "../src/lib/portal/job-money.ts";
 import { countUnread, listNotifications, markJobRead } from "../src/lib/portal/notifications.ts";
 import { computeAccount, parseAmount, parseShare } from "../src/lib/portal/money.ts";
 import { PortalError, type Actor } from "../src/lib/portal/types.ts";
@@ -267,6 +267,36 @@ describe("labour paid to a worker of the job", () => {
     assert.equal((await getJobMoney(admin, job)).account.cost, 500);
     await updateExpense(admin, e.id, { type: "labour", what: "Maçon", amount: 500, date, paidBy: admin.id, receivedBy: ahmed.id });
     assert.equal((await getJobMoney(admin, job)).account.cost, 0);
+  });
+});
+
+describe("balances", () => {
+  it("adds up every job, positive or negative, without waiting expenses", async () => {
+    const make = async (username: string) => { const u = await createUser(admin, { username, fullName: username, role: "worker" }); return { ...ahmed, id: u.id, username, fullName: username }; };
+    const [x, y] = [await make("xavier"), await make("yacine")];
+    const workers = [{ id: x.id, share: 5000 }, { id: y.id, share: 5000 }];
+    const of = async (who: Actor) => (await getBalances(admin)).find((b) => b.id === who.id)!;
+    assert.deepEqual([(await of(x)).balance, (await of(x)).jobs.length], [0, 0], "everyone is listed, even at zero");
+    const [a, b] = [await createJob(admin, { title: "Job A", workers }), await createJob(admin, { title: "Job B", workers })];
+    const wasAdmin = (await of(admin)).balance;
+    await addExpense(admin, a, { type: "labour", what: "Pose", amount: 700, date, paidBy: admin.id, receivedBy: x.id });
+    assert.equal((await of(x)).balance, -700);
+    assert.equal((await of(admin)).balance, wasAdmin + 700, "the money came from the admin");
+    await addExpense(x, b, { what: "Clous", amount: 300, date });
+    assert.equal((await of(x)).balance, -700, "waiting");
+    const e = (await getMyExpenses(x, b))[0];
+    await confirmExpenses(admin, b, [{ id: e.id, amount: 300 }]);
+    await finishJob(admin, b, 2300);
+    assert.deepEqual([(await of(x)).balance, (await of(y)).balance], [600, 1000]);
+    await addPayment(admin, b, y.id, 400, date);
+    assert.equal((await of(y)).balance, 600);
+    assert.deepEqual((await of(x)).jobs.map((j) => [j.title, j.owed]), [["Job B", 1300], ["Job A", -700]]);
+  });
+  it("a worker gets their own balance only; customers none", async () => {
+    const mine = await getBalances(karim);
+    assert.deepEqual(mine.map((b) => b.id), [karim.id]);
+    assert.equal(mine[0].balance, (await getBalances(admin)).find((b) => b.id === karim.id)!.balance);
+    await rejects(() => getBalances(customer), "FORBIDDEN");
   });
 });
 

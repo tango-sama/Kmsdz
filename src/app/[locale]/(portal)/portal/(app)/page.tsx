@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Briefcase, FileText, FolderOpen, Newspaper, Plus, Upload, UserCog, AlertTriangle, Pin } from "lucide-react";
+import { Briefcase, FileText, FolderOpen, Newspaper, Plus, Upload, UserCog, AlertTriangle, Pin, Scale } from "lucide-react";
 import { getPortalDict, fmtDate } from "@/i18n/portal";
 import { isLocale } from "@/i18n/config";
 import { requireActor } from "@/lib/auth/server";
@@ -9,7 +9,8 @@ import { listFiles } from "@/lib/portal/files";
 import { listPosts } from "@/lib/portal/news";
 import { NotificationList } from "@/components/portal/notification-list";
 import { listNotifications } from "@/lib/portal/notifications";
-import { Empty, PriorityPill, StatusPill } from "@/components/portal/bits";
+import { getBalances } from "@/lib/portal/job-money";
+import { Balance, Empty, PriorityPill, StatusPill } from "@/components/portal/bits";
 
 export default async function Dashboard({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
@@ -17,7 +18,7 @@ export default async function Dashboard({ params }: { params: Promise<{ locale: 
   const me = await requireActor(locale);
   const t = getPortalDict(locale);
   const base = `/${locale}/portal`;
-  const [notes, jobs, files, posts] = await Promise.all([listNotifications(me, { unreadOnly: true, limit: 5 }), listJobs(me), listFiles(me, { limit: 200 }), listPosts(30)]);
+  const [notes, balances, jobs, files, posts] = await Promise.all([listNotifications(me, { unreadOnly: true, limit: 5 }), getBalances(me), listJobs(me), listFiles(me, { limit: 200 }), listPosts(30)]);
   const active = jobs.filter((j) => j.status !== "done");
   const urgent = active.filter((j) => j.priority === "urgent").length;
 
@@ -41,6 +42,12 @@ export default async function Dashboard({ params }: { params: Promise<{ locale: 
           </Link>
         ))}
       </div>
+
+      <Link href={`${base}/balances`} className="card mt-4 flex items-center gap-4 p-5 transition hover:-translate-y-0.5 hover:shadow-lift">
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-ink text-white"><Scale className="h-6 w-6" aria-hidden /></span>
+        <span className="flex-1"><span className="block text-2xl font-extrabold leading-tight"><Balance v={balances.find((b) => b.id === me.id)?.balance ?? 0} t={t} /></span><span className="mt-1 block text-sm font-semibold text-ink-500">{t.work.myBalance}</span></span>
+        {me.role === "admin" && <span className="text-sm font-bold text-brand">{t.work.allBalances}</span>}
+      </Link>
 
       {me.role === "admin" && (
         <div className="mt-6 flex flex-wrap gap-3">

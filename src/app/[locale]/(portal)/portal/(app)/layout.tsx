@@ -52,7 +52,7 @@ export default async function AppLayout({ children, params }: { children: ReactN
           <Image src="/images/brand/logo-dark.png" alt="KMS" width={648} height={487} className="h-12 w-auto" />
           <span className="leading-tight"><span className="block text-sm font-extrabold">{t.name}</span><span className="block text-xs text-white/60">KMS</span></span>
         </Link>
-        <PortalNav items={items.length ? [...items, { key: "notifications", href: `${base}/notifications`, label: t.notes.title, count: unread }] : []} locale={locale} variant="side" label={t.nav.menu} />
+        <PortalNav items={items.length ? [...items, { key: "balances", href: `${base}/balances`, label: actor.role === "admin" ? t.work.balances : t.work.myBalance }, { key: "notifications", href: `${base}/notifications`, label: t.notes.title, count: unread }] : []} locale={locale} variant="side" label={t.nav.menu} />
         <div className="mt-auto space-y-1 border-t border-white/10 pt-4">
           <Link href={`${base}/account`} className="block rounded-xl bg-white/5 px-4 py-3 hover:bg-white/10">
             <span className="block truncate text-sm font-extrabold">{actor.fullName}</span>

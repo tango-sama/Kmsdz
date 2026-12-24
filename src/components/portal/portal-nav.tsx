@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, Briefcase, FolderOpen, LayoutDashboard, Newspaper, Users } from "lucide-react";
+import { Bell, Briefcase, FolderOpen, LayoutDashboard, Newspaper, Scale, Users } from "lucide-react";
 
-const icons = { dashboard: LayoutDashboard, jobs: Briefcase, files: FolderOpen, news: Newspaper, users: Users, notifications: Bell };
+const icons = { dashboard: LayoutDashboard, jobs: Briefcase, files: FolderOpen, news: Newspaper, users: Users, balances: Scale, notifications: Bell };
 export type NavItem = { key: keyof typeof icons; href: string; label: string; count?: number };
 
 const Count = ({ n }: { n?: number }) => (n ? <span className="ltr-isolate min-w-5 rounded-full bg-red-600 px-1.5 text-center text-xs font-bold leading-5 text-white">{n}</span> : null);

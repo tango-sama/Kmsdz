@@ -40,3 +40,8 @@ export const Empty = ({ children }: { children: ReactNode }) => (
 export const Money = ({ v, t }: { v: number; t: PortalDict }) => (
   <bdi className="whitespace-nowrap"><span className="ltr-isolate">{fmtAmount(v)}</span> {t.currency}</bdi>
 );
+
+/** What someone is owed: "+" and green when money is due to them, "−" and red when they have received more than their due. */
+export const Balance = ({ v, t }: { v: number; t: PortalDict }) => (
+  <bdi className={`whitespace-nowrap ${v > 0 ? "text-green-700" : v < 0 ? "text-red-600" : "text-ink-500"}`}><span className="ltr-isolate">{v > 0 ? "+" : v < 0 ? "−" : ""}{fmtAmount(Math.abs(v))}</span> {t.currency}</bdi>
+);

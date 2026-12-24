@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { checkFile } from "./filetypes";
 import { computeAccount, type Account, type AccountInput } from "./money";
-import { assertAdmin, assertStaff, EXPENSE_TYPES, isUuid, PortalError, type Actor, type ExpenseType } from "./types";
+import { assertAdmin, assertStaff, EXPENSE_TYPES, isUuid, PortalError, type Actor, type ExpenseType, type JobStatus } from "./types";
 
 /**
  * Expenses, payments and the final account of a job.
@@ -92,6 +92,34 @@ export async function getMyMoney(actor: Actor, jobIds: string[]): Promise<Map<st
     if (r) mine.set(jobId, { paid: r.paid, received: r.received + r.advance, owed: r.owed });
   }
   return mine;
+}
+
+export type PersonBalance = { id: string; name: string; role: "admin" | "worker"; active: boolean; balance: number; jobs: { id: string; title: string; status: JobStatus; owed: number }[] };
+
+/**
+ * One balance per admin and worker: what they are owed over all their jobs, negative when they received more than their due.
+ * It is the sum of the job accounts, so unconfirmed expenses are left out and payments already made are deducted.
+ * A worker gets their own row only.
+ */
+export async function getBalances(actor: Actor): Promise<PersonBalance[]> {
+  assertStaff(actor);
+  const db = await getDb();
+  const [people, jobs] = await Promise.all([
+    actor.role === "admin"
+      ? db.query("select id, full_name, role, active from users where role in ('admin','worker') order by full_name")
+      : db.query("select id, full_name, role, active from users where id = $1", [actor.id]),
+    db.query("select id, title, status from jobs order by created_at desc"),
+  ]);
+  const accounts = await loadAccounts(jobs.map((j) => j.id));
+  return people
+    .map((p) => {
+      const mine = jobs.flatMap((j) => {
+        const r = accounts.get(j.id)?.rows.find((x) => x.id === p.id);
+        return r && (r.owed || r.paid || r.received || r.advance) ? [{ id: j.id, title: j.title, status: j.status, owed: r.owed }] : [];
+      });
+      return { id: p.id, name: p.full_name, role: p.role, active: p.active, balance: mine.reduce((n, j) => n + j.owed, 0), jobs: mine };
+    })
+    .filter((p) => p.active || p.balance !== 0);
 }
 
 /** Admin job list: cost, profit and what is waiting for a decision. */

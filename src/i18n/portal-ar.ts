@@ -76,6 +76,8 @@ export const portalAr = {
     type: "نوع التكلفة", types: { materials: "مواد", transport: "نقل", fuel: "وقود", tools: "كراء معدات", labour: "يد عاملة", food: "أكل" }, otherType: "أخرى",
     receiver: "أي عامل استلم المال؟", receivedBy: "استلمها", noReceiver: "لا يوجد عامل آخر في هذا الشغل. أضفه أولاً.",
     labourHint: "يُخصم المبلغ مما يستحقه هذا العامل، ولا يُحسب ضمن تكاليف الشغل. من دفعه يسترجعه.",
+    balances: "الأرصدة", myBalance: "رصيدي", allBalances: "كل الأرصدة", noBalance: "لا توجد حركات بعد.",
+    balanceHint: "+ يعني أن له مالاً، و− يعني أنه استلم أكثر من حقه حتى الآن. التكاليف غير المؤكدة لا تُحسب.",
     deducted: "مؤكدة ومخصومة من حساب العامل", advance: "استلم كيد عاملة", advanceLeft: "تسبيق يُخصم من نصيبه", myAdvance: "تسبيق يُخصم من نصيبك", myLabour: "يد عاملة استلمتَها",
     what: "الوصف (إجباري)", whatHint: "مثال: 10 أكياس إسمنت", amount: "المبلغ (دج)", clear: "مسح",
     payer: "من دفع؟", paidBy: "دفعها", date: "التاريخ", today: "اليوم", yesterday: "أمس",
