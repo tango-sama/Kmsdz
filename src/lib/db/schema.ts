@@ -152,4 +152,11 @@ export const SCHEMA_STATEMENTS: string[] = [
       alter table job_expenses add column if not exists type text not null default '';
     end if;
   end $$`,
+  // labour: the worker who received the money; it is an advance on what they are owed
+  `do $$ begin
+    if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'job_expenses' and column_name = 'received_by') then
+      alter table job_expenses add column if not exists received_by uuid references users(id) on delete restrict;
+      create index if not exists job_expenses_receiver_idx on job_expenses(received_by);
+    end if;
+  end $$`,
 ];

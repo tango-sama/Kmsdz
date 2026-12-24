@@ -6,7 +6,7 @@ import { login } from "../src/lib/auth/login.ts";
 import { registerCustomer } from "../src/lib/auth/register.ts";
 import { createUser, deleteUser, listPayers, setActive } from "../src/lib/portal/users.ts";
 import { addWorker, applyForJob, createJob, declineApplication, deleteJob, getJob, getJobShares, hasApplied, listApplications, listJobs, setJobStatus, updateJob, withdrawApplication } from "../src/lib/portal/jobs.ts";
-import { addExpense, addPayment, confirmExpenses, deleteExpense, deletePayment, finishJob, getJobMoney, getJobTotals, getMyExpenses, getMyMoney, getReceipt, updateExpense } from "../src/lib/portal/job-money.ts";
+import { addExpense, addPayment, confirmExpenses, deleteExpense, deletePayment, finishJob, getJobMoney, getJobTotals, getMyExpenses, getMyLabour, getMyMoney, getReceipt, updateExpense } from "../src/lib/portal/job-money.ts";
 import { countUnread, listNotifications, markJobRead } from "../src/lib/portal/notifications.ts";
 import { computeAccount, parseAmount, parseShare } from "../src/lib/portal/money.ts";
 import { PortalError, type Actor } from "../src/lib/portal/types.ts";
@@ -223,6 +223,50 @@ describe("expenses, profit and payments", () => {
     await rejects(() => deleteJob(admin, id), "HAS_MONEY");
     await rejects(() => deleteUser(admin, ahmed.id), "HAS_MONEY");
     assert.ok(await getJob(admin, id));
+  });
+});
+
+describe("labour paid to a worker of the job", () => {
+  let id = "";
+  const labour = (extra = {}) => ({ type: "labour" as const, what: "Pose du carrelage", amount: 20000 * DA, date, ...extra });
+  before(async () => { id = await newJob("Carrelage"); });
+  it("must name a worker of this job who is not the payer", async () => {
+    for (const receivedBy of ["", admin.id, youcef.id, customer.id]) await rejects(() => addExpense(admin, id, labour({ paidBy: admin.id, receivedBy })), "LABOUR_WORKER");
+    await rejects(() => addExpense(karim, id, labour({ receivedBy: karim.id })), "LABOUR_WORKER");
+  });
+  it("comes off the receiver's balance, not the profit, and the payer gets it back", async () => {
+    await addExpense(admin, id, { type: "materials", what: "Carreaux", amount: 50000 * DA, date, paidBy: karim.id });
+    await addExpense(admin, id, labour({ paidBy: admin.id, receivedBy: ahmed.id }));
+    assert.equal((await row(id, ahmed))!.owed, -20000 * DA, "an advance before the price is known");
+    await finishJob(admin, id, 200000 * DA);
+    const { account } = await getJobMoney(admin, id);
+    assert.deepEqual([account.cost, account.profit], [50000 * DA, 150000 * DA]);
+    assert.deepEqual([(await row(id, ahmed))!.owed, (await row(id, karim))!.owed, (await row(id, admin))!.owed], [70000, 110000, 20000].map((n) => n * DA));
+    assert.equal(account.rows.reduce((n, r) => n + r.owed, 0) + account.company, 200000 * DA, "every dinar is accounted for once");
+    assert.deepEqual((await getMyMoney(ahmed, [id])).get(id), { paid: 0, received: 20000 * DA, owed: 70000 * DA });
+    assert.deepEqual((await getMyLabour(ahmed, id)).map((x) => x.amount), [20000 * DA]);
+    assert.equal((await getMyLabour(karim, id)).length, 0);
+    await rejects(() => addPayment(admin, id, ahmed.id, 70001 * DA, date), "OVERPAY");
+    await addPayment(admin, id, ahmed.id, 70000 * DA, date);
+    assert.equal((await row(id, ahmed))!.owed, 0);
+  });
+  it("from a worker it changes nothing until confirmed, and only for the receiver the admin saw", async () => {
+    const e = await addExpense(karim, id, labour({ amount: 1000 * DA, receivedBy: ahmed.id }));
+    assert.equal((await row(id, ahmed))!.owed, 0);
+    assert.equal((await getMyLabour(ahmed, id)).length, 1);
+    await rejects(() => confirmExpenses(admin, id, [{ id: e, amount: 1000 * DA, receivedBy: karim.id }]), "STALE");
+    await confirmExpenses(admin, id, [{ id: e, amount: 1000 * DA, receivedBy: ahmed.id }]);
+    assert.equal((await row(id, ahmed))!.owed, -1000 * DA, "received too much");
+    await updateExpense(admin, e, { type: "tools", what: "Location", amount: 1000 * DA, date, paidBy: karim.id, receivedBy: ahmed.id });
+    assert.equal((await getJobMoney(admin, id)).account.cost, 51000 * DA, "no longer labour: a cost again");
+  });
+  it("labour saved before this rule stays a job cost until a worker is named", async () => {
+    const db = await getDb();
+    const job = await newJob("Ancienne main-d'oeuvre");
+    const [e] = await db.query("insert into job_expenses (job_id, type, what, amount, spent_on, paid_by, confirmed) values ($1, 'labour', 'Maçon', 500, $2, $3, true) returning id", [job, date, admin.id]);
+    assert.equal((await getJobMoney(admin, job)).account.cost, 500);
+    await updateExpense(admin, e.id, { type: "labour", what: "Maçon", amount: 500, date, paidBy: admin.id, receivedBy: ahmed.id });
+    assert.equal((await getJobMoney(admin, job)).account.cost, 0);
   });
 });
 

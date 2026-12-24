@@ -22,7 +22,7 @@ export class PortalError extends Error {
 export type PortalErrorCode =
   | "VALIDATION" | "FORBIDDEN" | "NOT_FOUND" | "USERNAME_TAKEN" | "WEAK_PASSWORD" | "PASSWORD_MISMATCH"
   | "WRONG_PASSWORD" | "LAST_ADMIN" | "SELF" | "FILE_REQUIRED" | "FILE_TYPE" | "FILE_SIZE"
-  | "INVALID_CREDENTIALS" | "LOCKED" | "NOT_CONFIGURED" | "NO_WORKER" | "NO_WORKER_START" | "SHARE" | "SHARE_TOTAL" | "AMOUNT" | "EXPENSE_TEXT" | "PAYER" | "OVERPAY" | "HAS_MONEY" | "STALE" | "NOT_OPEN" | "EMAIL_TAKEN" | "TOO_MANY" | "UNKNOWN";
+  | "INVALID_CREDENTIALS" | "LOCKED" | "NOT_CONFIGURED" | "NO_WORKER" | "NO_WORKER_START" | "SHARE" | "SHARE_TOTAL" | "AMOUNT" | "EXPENSE_TEXT" | "LABOUR_WORKER" | "PAYER" | "OVERPAY" | "HAS_MONEY" | "STALE" | "NOT_OPEN" | "EMAIL_TAKEN" | "TOO_MANY" | "UNKNOWN";
 
 export const isStaff = (actor: Pick<Actor, "role">) => actor.role === "admin" || actor.role === "worker";
 
@@ -36,7 +36,7 @@ export function assertStaff(actor: Actor) {
 }
 
 /**
- * A worker on a job, or who paid an expense for it, always sees that job whatever its audience.
+ * A worker on a job, or who paid an expense or received labour money for it, always sees that job whatever its audience.
  * SQL fragment deciding whether `actor` may see a row of `table` alias `alias` (jobs/files).
  * Admins see everything; workers see audience='all' rows or rows explicitly granted to them.
  * `paramIndex` is the $-index where the actor id is bound.
@@ -45,7 +45,7 @@ export function visibleSql(actor: Actor, kind: "job" | "file", alias: string, pa
   if (actor.role === "admin") return { sql: "true", params: [] };
   if (actor.role === "customer") return { sql: "false", params: [] };
   const own = kind === "job"
-    ? ` or exists (select 1 from job_workers w where w.job_id = ${alias}.id and w.user_id = $${paramIndex}) or exists (select 1 from job_expenses e where e.job_id = ${alias}.id and e.paid_by = $${paramIndex})`
+    ? ` or exists (select 1 from job_workers w where w.job_id = ${alias}.id and w.user_id = $${paramIndex}) or exists (select 1 from job_expenses e where e.job_id = ${alias}.id and (e.paid_by = $${paramIndex} or (e.confirmed and e.received_by = $${paramIndex})))`
     : "";
   return {
     sql: `(${alias}.audience = 'all' or exists (select 1 from grants g where g.kind = '${kind}' and g.item_id = ${alias}.id and g.user_id = $${paramIndex})${own})`,

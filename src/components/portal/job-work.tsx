@@ -95,7 +95,7 @@ const Figure = ({ label, children, tone = "" }: { label: string; children: React
   <div><dt className="text-sm text-white/70">{label}</dt><dd className={`text-xl font-extrabold sm:text-2xl ${tone}`}>{children}</dd></div>
 );
 
-function ExpenseList({ t, locale, jobId, expenses, payers }: { t: PortalDict; locale: Locale; jobId: string; expenses: Expense[]; payers?: Named[] }) {
+function ExpenseList({ t, locale, jobId, expenses, payers, workers }: { t: PortalDict; locale: Locale; jobId: string; expenses: Expense[]; payers?: Named[]; workers: Named[] }) {
   const w = t.work;
   if (!expenses.length) return <p className="mt-4 text-sm text-ink-500">{w.noExpenses}</p>;
   return (
@@ -103,12 +103,13 @@ function ExpenseList({ t, locale, jobId, expenses, payers }: { t: PortalDict; lo
       {expenses.map((e) => (
         <li key={e.id} className={`rounded-2xl p-4 ${e.confirmed ? "border border-green-300 bg-green-50" : "border-2 border-dashed border-amber-400 bg-amber-50"}`}>
           <div className="flex items-baseline justify-between gap-3"><h3 dir="auto" className="min-w-0 whitespace-pre-line break-words font-extrabold">{e.what}</h3><b className="text-lg"><Money v={e.amount} t={t} /></b></div>
-          <p className={`text-sm font-bold ${e.confirmed ? "text-green-800" : "text-amber-900"}`}>{e.confirmed ? w.counted : w.waiting}</p>
+          <p className={`text-sm font-bold ${e.confirmed ? "text-green-800" : "text-amber-900"}`}>{!e.confirmed ? w.waiting : e.receivedBy ? w.deducted : w.counted}</p>
+          {e.receivedBy && <p className="text-sm">{w.receivedBy}: <b>{e.receivedByName}</b></p>}
           <p className="text-sm text-ink-600">{e.type && `${w.types[e.type]} · `}{payers && <>{w.paidBy}: <b className="text-ink">{e.paidByName}</b> · </>}{fmtDate(e.date, locale)}{!e.hasReceipt && ` · ${w.noReceipt}`}</p>
           <div className="mt-3 flex flex-wrap items-start gap-2">
             {payers && !e.confirmed && (
               <ActionForm action={confirmExpensesAction} submitLabel={w.confirm} submitClassName={green} inline>
-                <input type="hidden" name="jobId" value={jobId} /><input type="hidden" name="seen" value={`${e.id}:${e.amount}`} />
+                <input type="hidden" name="jobId" value={jobId} /><input type="hidden" name="seen" value={`${e.id}:${e.amount}:${e.receivedBy ?? ""}`} />
               </ActionForm>
             )}
             {e.hasReceipt && <a href={`/api/portal/receipts/${e.id}`} target="_blank" rel="noopener" className={small}><FileText className="h-4 w-4" aria-hidden />{w.openReceipt}</a>}
@@ -120,7 +121,7 @@ function ExpenseList({ t, locale, jobId, expenses, payers }: { t: PortalDict; lo
                 <Fold label={t.common.edit}>
                   <ActionForm action={updateExpenseAction} className="space-y-4" submitLabel={t.common.save} closeOnSuccess>
                     <input type="hidden" name="id" value={e.id} />
-                    <ExpenseFields key={JSON.stringify(e)} t={t} expense={e} payers={payers} />
+                    <ExpenseFields key={JSON.stringify(e)} t={t} expense={e} payers={payers} workers={workers} />
                   </ActionForm>
                 </Fold>
               </>
@@ -132,11 +133,11 @@ function ExpenseList({ t, locale, jobId, expenses, payers }: { t: PortalDict; lo
   );
 }
 
-const AddExpense = ({ t, jobId, payers }: { t: PortalDict; jobId: string; payers?: Named[] }) => (
+const AddExpense = ({ t, jobId, payers, workers }: { t: PortalDict; jobId: string; payers?: Named[]; workers: Named[] }) => (
   <Fold label={<><Plus className="h-4 w-4" aria-hidden />{payers ? t.work.addExpense : t.work.addMine}</>} className="btn btn-primary !text-ink">
     <ActionForm action={addExpenseAction} className="space-y-4" submitLabel={t.common.save} resetOnSuccess closeOnSuccess>
       <input type="hidden" name="jobId" value={jobId} />
-      <ExpenseFields t={t} payers={payers} />
+      <ExpenseFields t={t} payers={payers} workers={workers} />
     </ActionForm>
   </Fold>
 );
@@ -183,15 +184,15 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
       <section className="card mt-6 p-5 sm:p-6" aria-labelledby="exp">
         <h2 id="exp" className="mb-3 text-lg font-extrabold">{w.expenses}</h2>
         <div className="flex flex-wrap items-start gap-2">
-          <AddExpense t={t} jobId={job.id} payers={payers} />
+          <AddExpense t={t} jobId={job.id} payers={payers} workers={job.workers} />
           {waiting.length > 1 && (
             <ActionForm action={confirmExpensesAction} submitLabel={`${w.confirmAll} (${waiting.length})`} submitClassName="btn !bg-green-700 text-white hover:!bg-green-800" inline>
               <input type="hidden" name="jobId" value={job.id} />
-              {waiting.map((e) => <input key={e.id} type="hidden" name="seen" value={`${e.id}:${e.amount}`} />)}
+              {waiting.map((e) => <input key={e.id} type="hidden" name="seen" value={`${e.id}:${e.amount}:${e.receivedBy ?? ""}`} />)}
             </ActionForm>
           )}
         </div>
-        <ExpenseList t={t} locale={locale} jobId={job.id} expenses={expenses} payers={payers} />
+        <ExpenseList t={t} locale={locale} jobId={job.id} expenses={expenses} payers={payers} workers={job.workers} />
       </section>
 
       <section className="card mt-6 p-5 sm:p-6" aria-labelledby="acc">
@@ -202,11 +203,12 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
             {a.rows.map((r) => (
               <li key={r.id} className="py-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3"><h3 className="font-extrabold">{r.name}</h3>
-                  {r.owed === 0 ? (a.price !== null || r.received > 0) && <b className="text-green-700">{w.settled}</b> : <span className="text-sm text-ink-500">{r.owed < 0 ? w.over : w.owed} <b className="text-xl text-ink"><Money v={Math.abs(r.owed)} t={t} /></b></span>}</div>
+                  {r.owed === 0 ? (a.price !== null || r.received > 0 || r.advance > 0) && <b className="text-green-700">{w.settled}</b> : <span className="text-sm text-ink-500">{r.owed >= 0 ? w.owed : a.price === null ? w.advanceLeft : w.over} <b className="text-xl text-ink"><Money v={Math.abs(r.owed)} t={t} /></b></span>}</div>
                 <dl className="mt-1 max-w-md text-sm text-ink-600">
                   <div className="flex justify-between gap-3"><dt>{w.paid}</dt><dd><Money v={r.paid} t={t} /></dd></div>
                   <div className="flex justify-between gap-3"><dt>{w.profitShare}{r.share !== null && <> (<span className="ltr-isolate">{r.share / 100}%</span>)</>}</dt><dd>{a.profit === null ? "—" : <Money v={r.profit} t={t} />}</dd></div>
                   <div className="flex justify-between gap-3"><dt>{w.received}</dt><dd><Money v={r.received} t={t} /></dd></div>
+                  {r.advance > 0 && <div className="flex justify-between gap-3"><dt>{w.advance}</dt><dd><Money v={r.advance} t={t} /></dd></div>}
                 </dl>
                 {r.owed > 0 && (
                   <div className="mt-3">
@@ -245,8 +247,9 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
 }
 
 /** A worker sees their own amounts only. The price, the profit and everyone else's money never reach this component. */
-export function WorkerMoney({ t, locale, job, canAdd, money, expenses }: { t: PortalDict; locale: Locale; job: Job; canAdd: boolean; money: MyMoney | null; expenses: Expense[] }) {
+export function WorkerMoney({ t, locale, job, meId, canAdd, money, expenses, labour }: { t: PortalDict; locale: Locale; job: Job; meId: string; canAdd: boolean; money: MyMoney | null; expenses: Expense[]; labour: { id: string; what: string; amount: number; date: string }[] }) {
   const w = t.work;
+  const others = job.workers.filter((x) => x.id !== meId);
   const waiting = expenses.filter((e) => !e.confirmed).reduce((n, e) => n + e.amount, 0);
   return (
     <>
@@ -255,15 +258,23 @@ export function WorkerMoney({ t, locale, job, canAdd, money, expenses }: { t: Po
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           <Figure label={w.myPaid}><Money v={money?.paid ?? 0} t={t} /></Figure>
           <Figure label={w.myReceived}><Money v={money?.received ?? 0} t={t} /></Figure>
-          <Figure label={(money?.owed ?? 0) < 0 ? w.myOver : w.myOwed} tone="text-brand"><Money v={Math.abs(money?.owed ?? 0)} t={t} /></Figure>
+          <Figure label={(money?.owed ?? 0) >= 0 ? w.myOwed : job.status === "done" ? w.myOver : w.myAdvance} tone="text-brand"><Money v={Math.abs(money?.owed ?? 0)} t={t} /></Figure>
         </dl>
         {waiting > 0 && <p className="mt-3 text-sm font-bold text-amber-300">{w.waitingSum}: <Money v={waiting} t={t} /></p>}
         {job.status !== "done" && <p className="mt-2 text-sm text-white/75">{w.provisional}</p>}
       </section>
+      {labour.length > 0 && (
+        <section className="card mt-6 p-5 sm:p-6" aria-labelledby="labour">
+          <h2 id="labour" className="text-lg font-extrabold">{w.myLabour}</h2>
+          <ul className="mt-2 divide-y divide-ink/10">
+            {labour.map((x) => <li key={x.id} className="flex items-baseline justify-between gap-3 py-3"><span className="min-w-0 text-sm text-ink-500"><b dir="auto" className="block break-words text-base text-ink">{x.what}</b>{fmtDate(x.date, locale)}</span><b><Money v={x.amount} t={t} /></b></li>)}
+          </ul>
+        </section>
+      )}
       <section className="card mt-6 p-5 sm:p-6" aria-labelledby="mine">
         <h2 id="mine" className="mb-3 text-lg font-extrabold">{w.myExpenses}</h2>
-        {canAdd && <AddExpense t={t} jobId={job.id} />}
-        <ExpenseList t={t} locale={locale} jobId={job.id} expenses={expenses} />
+        {canAdd && <AddExpense t={t} jobId={job.id} workers={others} />}
+        <ExpenseList t={t} locale={locale} jobId={job.id} expenses={expenses} workers={others} />
       </section>
     </>
   );

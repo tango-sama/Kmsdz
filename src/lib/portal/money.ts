@@ -30,25 +30,30 @@ export type AccountInput = {
   /** confirmed expenses only */
   paid: { id: string; name: string; amount: number }[];
   received: { id: string; name: string; amount: number }[];
+  /** confirmed labour paid to a worker of the job: also listed in `paid` under whoever paid it */
+  advances?: { id: string; name: string; amount: number }[];
 };
-export type AccountRow = { id: string; name: string; share: number | null; paid: number; profit: number; received: number; owed: number };
+export type AccountRow = { id: string; name: string; share: number | null; paid: number; profit: number; received: number; advance: number; owed: number };
 export type Account = { price: number | null; cost: number; profit: number | null; rows: AccountRow[]; company: number };
 
 /**
  * Everyone first gets back what they paid, then their percentage of the profit, minus what they already received.
+ * Labour paid to a worker of the job is an advance on their balance, not a cost: counting it as both would charge it twice.
  * At a loss the shares are zero and the company carries it. Shares round down; the remainder stays with the company.
  */
 export function computeAccount(a: AccountInput): Account {
-  const cost = a.paid.reduce((n, p) => n + p.amount, 0);
+  const advances = a.advances ?? [];
+  const cost = a.paid.reduce((n, p) => n + p.amount, 0) - advances.reduce((n, p) => n + p.amount, 0);
   const profit = a.price === null ? null : a.price - cost;
   const pool = Math.max(0, profit ?? 0);
-  const names = new Map([...a.workers, ...a.paid, ...a.received].map((p) => [p.id, p.name]));
+  const names = new Map([...a.workers, ...a.paid, ...a.received, ...advances].map((p) => [p.id, p.name]));
   const rows = [...names].map(([id, name]) => {
     const share = a.workers.find((w) => w.id === id)?.share ?? null;
     const paid = a.paid.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
     const received = a.received.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
+    const advance = advances.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
     const part = Math.floor((pool * (share ?? 0)) / 10000);
-    return { id, name, share, paid, profit: part, received, owed: paid + part - received };
+    return { id, name, share, paid, profit: part, received, advance, owed: paid + part - received - advance };
   });
   return { price: a.price, cost, profit, rows, company: pool - rows.reduce((n, r) => n + r.profit, 0) };
 }

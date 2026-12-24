@@ -6,7 +6,7 @@ import { isLocale } from "@/i18n/config";
 import { requireActor } from "@/lib/auth/server";
 import { getJob, getJobAudience, getJobShares, hasApplied, listApplications } from "@/lib/portal/jobs";
 import { listFiles } from "@/lib/portal/files";
-import { getJobMoney, getMyExpenses, getMyMoney } from "@/lib/portal/job-money";
+import { getJobMoney, getMyExpenses, getMyLabour, getMyMoney } from "@/lib/portal/job-money";
 import { listNotifications } from "@/lib/portal/notifications";
 import { listPayers, listWorkers } from "@/lib/portal/users";
 import { JOB_STATUSES } from "@/lib/portal/types";
@@ -34,7 +34,7 @@ export default async function JobDetail({ params }: { params: Promise<{ locale: 
   const adminData = isAdmin
     ? await Promise.all([getJobMoney(me, job.id), getJobShares(me, job.id), listApplications(me, job.id), listPayers(me)]).then(([money, shares, applications, payers]) => ({ money, shares, applications, payers }))
     : null;
-  const mine = isAdmin ? null : await Promise.all([getMyMoney(me, [job.id]), getMyExpenses(me, job.id), hasApplied(me, job.id)]).then(([m, expenses, applied]) => ({ money: m.get(job.id) ?? null, expenses, applied }));
+  const mine = isAdmin ? null : await Promise.all([getMyMoney(me, [job.id]), getMyExpenses(me, job.id), hasApplied(me, job.id), getMyLabour(me, job.id)]).then(([m, expenses, applied, labour]) => ({ money: m.get(job.id) ?? null, expenses, applied, labour }));
   // new values for the edit form after a worker is added or the status changes elsewhere on the page
   const formKey = JSON.stringify([job, adminData?.shares, grantIds]);
   const today = new Date().toISOString().slice(0, 10);
@@ -69,7 +69,7 @@ export default async function JobDetail({ params }: { params: Promise<{ locale: 
       {adminData && <Applications t={t} jobId={job.id} left={10000 - adminData.shares.reduce((n, x) => n + x.share, 0)} list={adminData.applications} />}
       {adminData && <AdminMoney t={t} locale={locale} job={job} {...adminData.money} payers={[...adminData.payers].sort((a, b) => Number(job.workers.some((x) => x.id === b.id)) - Number(job.workers.some((x) => x.id === a.id)))} />}
       {mine && !onJob && (job.open || mine.applied) && <ApplyCard t={t} jobId={job.id} applied={mine.applied} />}
-      {mine && (onJob || mine.money || mine.expenses.length > 0) && <WorkerMoney t={t} locale={locale} job={job} canAdd={onJob} money={mine.money} expenses={mine.expenses} />}
+      {mine && (onJob || mine.money || mine.expenses.length > 0) && <WorkerMoney t={t} locale={locale} job={job} meId={me.id} canAdd={onJob} money={mine.money} expenses={mine.expenses} labour={mine.labour} />}
 
       <section className="mt-8" aria-labelledby="rel">
         <h2 id="rel" className="mb-3 text-lg font-extrabold">{t.jobs.relatedFiles}</h2>

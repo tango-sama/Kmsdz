@@ -1,21 +1,20 @@
 import type { Expense } from "@/lib/portal/job-money";
 import { plainAmount } from "@/lib/portal/money";
-import { EXPENSE_TYPES } from "@/lib/portal/types";
 import { algeriaDay, type PortalDict } from "@/i18n/portal";
+import { ExpenseTypeFields } from "./expense-type";
 import { FileInput } from "./file-input";
 import { AmountSteps, QuickPick } from "./quick-pick";
 
 /** `payers` is given to admins only; a worker's expense is always under their own name. */
-export function ExpenseFields({ t, expense, payers }: { t: PortalDict; expense?: Expense; payers?: { id: string; fullName: string }[] }) {
+export function ExpenseFields({ t, expense, payers, workers }: { t: PortalDict; expense?: Expense; payers?: { id: string; fullName: string }[]; workers: { id: string; fullName: string }[] }) {
   const w = t.work;
   const k = expense?.id ?? "new";
   const names = payers && expense && !payers.some((p) => p.id === expense.paidBy) ? [...payers, { id: expense.paidBy, fullName: expense.paidByName }] : payers;
+  // whoever already received this labour money stays listed even after leaving the job
+  const receivers = expense?.receivedBy && !workers.some((p) => p.id === expense.receivedBy) ? [...workers, { id: expense.receivedBy, fullName: expense.receivedByName ?? "" }] : workers;
   return (
     <div className="space-y-4">
-      <fieldset><legend className="label">{w.type}</legend>
-        <div className="flex flex-wrap gap-2">
-          {([...EXPENSE_TYPES, ""] as const).map((x) => <label key={x} className="chip"><input type="radio" name="type" value={x} defaultChecked={(expense?.type ?? "") === x} className="sr-only" />{x ? w.types[x] : w.otherType}</label>)}
-        </div></fieldset>
+      <ExpenseTypeFields type={expense?.type ?? ""} receivedBy={expense?.receivedBy ?? null} workers={receivers} />
       <div><label className="label" htmlFor={`what-${k}`}>{w.what}</label>
         <textarea id={`what-${k}`} name="what" required minLength={2} maxLength={500} rows={2} placeholder={w.whatHint} defaultValue={expense?.what} className="field resize-y" /></div>
       <div><label className="label" htmlFor={`amount-${k}`}>{w.amount}</label>

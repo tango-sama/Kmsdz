@@ -101,7 +101,7 @@ export async function deleteUser(actor: Actor, userId: string) {
   // cascades to sessions, grants, posts, comments. Someone with money recorded on a job can only be deactivated.
   const gone = await db.query(
     `delete from users u where u.id = $1
-        and not exists (select 1 from job_expenses e where e.paid_by = u.id)
+        and not exists (select 1 from job_expenses e where e.paid_by = u.id or e.received_by = u.id)
         and not exists (select 1 from job_payments p where p.user_id = u.id)
         and not exists (select 1 from job_workers w join jobs j on j.id = w.job_id where w.user_id = u.id and j.price_centimes is not null)
       returning u.id`,

@@ -226,7 +226,7 @@ export async function withdrawAction(_: ActionState, fd: FormData): Promise<Acti
 
 /* ---------------- job money ---------------- */
 
-const expenseInput = (fd: FormData): money.ExpenseInput => ({ type: str(fd, "type") as money.ExpenseInput["type"], what: str(fd, "what"), amount: parseAmount(str(fd, "amount")), date: str(fd, "date"), paidBy: str(fd, "paidBy") });
+const expenseInput = (fd: FormData): money.ExpenseInput => ({ type: str(fd, "type") as money.ExpenseInput["type"], what: str(fd, "what"), amount: parseAmount(str(fd, "amount")), date: str(fd, "date"), paidBy: str(fd, "paidBy"), receivedBy: str(fd, "receivedBy") });
 
 async function receiptOf(fd: FormData): Promise<money.Upload | null> {
   const f = fd.get("receipt");
@@ -244,9 +244,9 @@ export async function updateExpenseAction(_: ActionState, fd: FormData): Promise
 export async function deleteExpenseAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return run(fd, requireActor, (me) => money.deleteExpense(me, str(fd, "id")));
 }
-/** `seen` holds "id:amount" for each line, so that only what the admin had on screen is confirmed. */
+/** `seen` holds "id:amount:receiver" for each line, so that only what the admin had on screen is confirmed. */
 export async function confirmExpensesAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  const seen = fd.getAll("seen").map((v) => String(v).split(":")).map(([id, amount]) => ({ id, amount: Number(amount) }));
+  const seen = fd.getAll("seen").map((v) => String(v).split(":")).map(([id, amount, receivedBy]) => ({ id, amount: Number(amount), receivedBy }));
   return run(fd, requireAdmin, (me) => money.confirmExpenses(me, str(fd, "jobId"), seen));
 }
 export async function finishJobAction(_: ActionState, fd: FormData): Promise<ActionState> {

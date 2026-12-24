@@ -109,6 +109,7 @@ URL: `https://www.kms-dz.com/ar/portal` (French: `/fr/portal`) — linked discre
 ### Jobs: workers, expenses, profit
 - **Every job has at least one worker**, each with a percentage of the profit (set per job; whatever is left under 100% stays with the company). A job marked *open for applications* can be saved without a worker, but cannot start or finish until the admin confirms one. Workers apply from the job page.
 - **Expenses**: the admin writes what was bought (required text, plus an optional one-tap type such as materials or transport), the amount, the date, **who paid** (any worker or admin) and optionally a receipt (image/PDF, 4 MB). A worker on the job can add an expense they paid, always under their own name; it stays yellow and is **not counted until the admin confirms it** (then it turns green and the worker can no longer change it).
+- **Labour** (*يد عاملة*): the form also asks which worker of the job received the money. Once confirmed it is an advance: deducted from what that worker is owed, given back to whoever paid it, and **not** a job cost. The balance can go below zero (shown as an advance until the price is entered, then as received too much). Labour saved before this rule has no receiver and stays a job cost until edited.
 - **End of the job**: the admin enters the price. Profit = price − confirmed expenses. Each person is owed *what they paid + their share of the profit − what they already received*. On a loss everyone gets back what they paid and shares are zero. Payments are recorded per person and cannot exceed what is owed.
 - **Workers see only their own amounts**, never the price, the profit, the percentages or other people's expenses and receipts (enforced on the server).
 - **Notifications** (bell) are inside the portal only: worker added to a job, application accepted/declined, worker expense waiting, new application. No phone push, e-mail or SMS.
@@ -169,7 +170,7 @@ No certifications, licences, project references, testimonials, statistics or com
 
 ## 5. Tests & quality
 
-`npm test` runs 101 tests (incl. the worker portal: login/lockout/sessions, per-worker visibility, file authorisation, news permissions, SQL-injection attempts) and, before them, API behaviour with a mocked Google (success, header creation, duplicates, 500/403/auth failures,
+`npm test` runs 105 tests (incl. the worker portal: login/lockout/sessions, per-worker visibility, file authorisation, news permissions, SQL-injection attempts) and, before them, API behaviour with a mocked Google (success, header creation, duplicates, 500/403/auth failures,
 honeypot, too-fast, validation, consent, rate limit, formula injection, file sniffing, contact form), Algerian phone rules, i18n key parity.
 Also verified in a real browser (Chromium): RTL/LTR layouts at phone/desktop widths with no horizontal overflow, step validation messages
 in Arabic, file rejection, failure state on a non-configured server (no confirmation shown), success → confirmation, language switch + cookie.

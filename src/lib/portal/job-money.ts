@@ -10,7 +10,7 @@ import { assertAdmin, assertStaff, EXPENSE_TYPES, isUuid, PortalError, type Acto
  * Price, profit and other people's amounts are returned to admins only; workers go through getMyMoney.
  */
 export type Expense = {
-  id: string; type: ExpenseType | ""; what: string; amount: number; date: string; paidBy: string; paidByName: string; confirmed: boolean; hasReceipt: boolean;
+  id: string; type: ExpenseType | ""; what: string; amount: number; date: string; paidBy: string; paidByName: string; receivedBy: string | null; receivedByName: string | null; confirmed: boolean; hasReceipt: boolean;
 };
 export type Payment = { id: string; userId: string; name: string; amount: number; date: string };
 export type Upload = { name: string; bytes: Uint8Array };
@@ -22,27 +22,29 @@ const expenseSchema = z.object({
   amount: z.number().int().positive().nullable(),
   date: z.string().refine(validDate),
   paidBy: z.string().default(""),
+  receivedBy: z.string().default(""),
 });
 export type ExpenseInput = z.input<typeof expenseSchema>;
 
-const EXPENSE_COLS = `e.id, e.type, e.what, e.amount::text as amount, e.spent_on::text as spent_on, e.paid_by, u.full_name, e.confirmed,
+const EXPENSE_COLS = `e.id, e.type, e.what, e.amount::text as amount, e.spent_on::text as spent_on, e.paid_by, u.full_name, e.received_by, (select v.full_name from users v where v.id = e.received_by) as receiver, e.confirmed,
   exists (select 1 from job_receipts r where r.expense_id = e.id) as has_receipt`;
 const mapExpense = (r: any): Expense => ({
-  id: r.id, type: r.type, what: r.what, amount: Number(r.amount), date: r.spent_on, paidBy: r.paid_by, paidByName: r.full_name, confirmed: r.confirmed, hasReceipt: r.has_receipt,
+  id: r.id, type: r.type, what: r.what, amount: Number(r.amount), date: r.spent_on, paidBy: r.paid_by, paidByName: r.full_name, receivedBy: r.received_by, receivedByName: r.receiver, confirmed: r.confirmed, hasReceipt: r.has_receipt,
 });
 
 /** Internal: the accounts of several jobs at once. Never return this to a worker as is. */
 async function loadAccounts(jobIds: string[]): Promise<Map<string, Account>> {
   const db = await getDb();
-  const [jobs, workers, paid, received] = await Promise.all([
+  const [jobs, workers, paid, received, advances] = await Promise.all([
     db.query("select id, price_centimes::text as price from jobs where id = any($1::uuid[])", [jobIds]),
     db.query("select w.job_id, u.id, u.full_name, w.share_bp from job_workers w join users u on u.id = w.user_id where w.job_id = any($1::uuid[]) order by u.full_name", [jobIds]),
     db.query("select e.job_id, u.id, u.full_name, sum(e.amount)::text as amount from job_expenses e join users u on u.id = e.paid_by where e.confirmed and e.job_id = any($1::uuid[]) group by e.job_id, u.id order by u.full_name", [jobIds]),
     db.query("select p.job_id, u.id, u.full_name, sum(p.amount)::text as amount from job_payments p join users u on u.id = p.user_id where p.job_id = any($1::uuid[]) group by p.job_id, u.id order by u.full_name", [jobIds]),
+    db.query("select e.job_id, u.id, u.full_name, sum(e.amount)::text as amount from job_expenses e join users u on u.id = e.received_by where e.confirmed and e.job_id = any($1::uuid[]) group by e.job_id, u.id order by u.full_name", [jobIds]),
   ]);
   const of = (rows: any[], jobId: string) => rows.filter((r) => r.job_id === jobId).map((r) => ({ id: r.id, name: r.full_name, amount: Number(r.amount), share: r.share_bp }));
   return new Map(jobs.map((j) => {
-    const input: AccountInput = { price: j.price === null ? null : Number(j.price), workers: of(workers, j.id), paid: of(paid, j.id), received: of(received, j.id) };
+    const input: AccountInput = { price: j.price === null ? null : Number(j.price), workers: of(workers, j.id), paid: of(paid, j.id), received: of(received, j.id), advances: of(advances, j.id) };
     return [j.id, computeAccount(input)];
   }));
 }
@@ -65,7 +67,7 @@ export async function getJobMoney(actor: Actor, jobId: string): Promise<{ accoun
   };
 }
 
-/** What a worker may know: the expenses they paid, what they received and what they are still owed. */
+/** What a worker may know: the expenses they paid, what they received (labour included) and what they are still owed. */
 export type MyMoney = { paid: number; received: number; owed: number };
 
 export async function getMyExpenses(actor: Actor, jobId: string): Promise<Expense[]> {
@@ -75,11 +77,19 @@ export async function getMyExpenses(actor: Actor, jobId: string): Promise<Expens
   return rows.map(mapExpense);
 }
 
+/** Confirmed labour money this person received on a job. */
+export async function getMyLabour(actor: Actor, jobId: string): Promise<{ id: string; what: string; amount: number; date: string }[]> {
+  if (!isUuid(jobId)) return [];
+  const db = await getDb();
+  const rows = await db.query("select id, what, amount::text as amount, spent_on::text as spent_on from job_expenses where job_id = $1 and received_by = $2 and confirmed order by spent_on, created_at", [jobId, actor.id]);
+  return rows.map((r) => ({ id: r.id, what: r.what, amount: Number(r.amount), date: r.spent_on }));
+}
+
 export async function getMyMoney(actor: Actor, jobIds: string[]): Promise<Map<string, MyMoney>> {
   const mine = new Map<string, MyMoney>();
   for (const [jobId, account] of await loadAccounts(jobIds)) {
     const r = account.rows.find((x) => x.id === actor.id);
-    if (r) mine.set(jobId, { paid: r.paid, received: r.received, owed: r.owed });
+    if (r) mine.set(jobId, { paid: r.paid, received: r.received + r.advance, owed: r.owed });
   }
   return mine;
 }
@@ -129,6 +139,17 @@ async function assertPayer(userId: string, current?: string) {
   if (!rows[0]) throw new PortalError("PAYER");
 }
 
+/** Labour must name a worker of the job other than the payer; any other type has no receiver. */
+async function receiverOf(d: { type: string; receivedBy: string }, jobId: string, paidBy: string, current?: string | null): Promise<string | null> {
+  if (d.type !== "labour") return null;
+  if (!isUuid(d.receivedBy) || d.receivedBy === paidBy) throw new PortalError("LABOUR_WORKER");
+  if (d.receivedBy === current) return current; // may have left the job since
+  const db = await getDb();
+  const rows = await db.query("select 1 from job_workers where job_id = $1 and user_id = $2", [jobId, d.receivedBy]);
+  if (!rows[0]) throw new PortalError("LABOUR_WORKER");
+  return d.receivedBy;
+}
+
 /**
  * An admin's expense counts at once. A worker can only add one to a job they work on, always under their own name;
  * it waits for an admin's confirmation, and every active admin is notified.
@@ -141,11 +162,12 @@ export async function addExpense(actor: Actor, jobId: string, input: ExpenseInpu
   const admin = actor.role === "admin";
   const paidBy = admin ? d.paidBy : actor.id;
   if (admin) await assertPayer(paidBy);
+  const receivedBy = await receiverOf(d, jobId, paidBy);
   const db = await getDb();
   const rows = await db.query<{ id: string }>(
     `with e as (
-       insert into job_expenses (job_id, what, amount, spent_on, paid_by, confirmed, created_by, type)
-       select j.id, $2::text, $3::bigint, $4::date, $5::uuid, $6::boolean, $7::uuid, $11::text from jobs j
+       insert into job_expenses (job_id, what, amount, spent_on, paid_by, confirmed, created_by, type, received_by)
+       select j.id, $2::text, $3::bigint, $4::date, $5::uuid, $6::boolean, $7::uuid, $11::text, $12::uuid from jobs j
         where j.id = $1 and ($6::boolean or exists (select 1 from job_workers w where w.job_id = j.id and w.user_id = $7::uuid))
        returning id, job_id
      ), r as (
@@ -154,7 +176,7 @@ export async function addExpense(actor: Actor, jobId: string, input: ExpenseInpu
        insert into notifications (user_id, kind, job_id, actor_id, expense_id)
        select u.id, 'expense', e.job_id, $7::uuid, e.id from e, users u where not $6::boolean and u.role = 'admin' and u.active
      ) select id from e`,
-    [jobId, d.what, d.amount, d.date, paidBy, admin, actor.id, receipt?.name ?? null, receipt?.mime ?? null, receipt?.b64 ?? null, d.type],
+    [jobId, d.what, d.amount, d.date, paidBy, admin, actor.id, receipt?.name ?? null, receipt?.mime ?? null, receipt?.b64 ?? null, d.type, receivedBy],
   );
   if (!rows[0]) throw new PortalError(admin ? "NOT_FOUND" : "FORBIDDEN");
   return rows[0].id;
@@ -169,16 +191,18 @@ export async function updateExpense(actor: Actor, id: string, input: ExpenseInpu
   const d = parseExpense(input);
   const receipt = parseReceipt(opts.file);
   const db = await getDb();
+  const [cur] = await db.query("select job_id, paid_by, received_by from job_expenses where id = $1", [id]);
+  if (!cur) throw new PortalError("NOT_FOUND");
+  if (actor.role !== "admin" && cur.paid_by !== actor.id) throw new PortalError("STALE");
   let paidBy = actor.id;
   if (actor.role === "admin") {
-    const [cur] = await db.query("select paid_by from job_expenses where id = $1", [id]);
-    if (!cur) throw new PortalError("NOT_FOUND");
     paidBy = d.paidBy;
     await assertPayer(paidBy, cur.paid_by);
   }
+  const receivedBy = await receiverOf(d, cur.job_id, paidBy, cur.received_by);
   const rows = await db.query(
     `with e as (
-       update job_expenses e set what = $3, amount = $4::bigint, spent_on = $5::date, paid_by = $6::uuid, type = $11::text
+       update job_expenses e set what = $3, amount = $4::bigint, spent_on = $5::date, paid_by = $6::uuid, type = $11::text, received_by = $12::uuid
         where e.id = $1 and $2::uuid is not null and ${editable(actor)} returning e.id
      ), r as (
        insert into job_receipts (expense_id, filename, mime, data) select e.id, $7::text, $8::text, decode($9::text, 'base64') from e where $7::text is not null
@@ -186,7 +210,7 @@ export async function updateExpense(actor: Actor, id: string, input: ExpenseInpu
      ), x as (
        delete from job_receipts where $10::boolean and $7::text is null and expense_id in (select id from e)
      ) select id from e`,
-    [id, actor.id, d.what, d.amount, d.date, paidBy, receipt?.name ?? null, receipt?.mime ?? null, receipt?.b64 ?? null, !!opts.removeReceipt, d.type],
+    [id, actor.id, d.what, d.amount, d.date, paidBy, receipt?.name ?? null, receipt?.mime ?? null, receipt?.b64 ?? null, !!opts.removeReceipt, d.type, receivedBy],
   );
   if (!rows[0]) throw new PortalError("STALE");
 }
@@ -199,15 +223,15 @@ export async function deleteExpense(actor: Actor, id: string) {
   if (!rows[0]) throw new PortalError("STALE");
 }
 
-/** Confirms exactly what the admin saw: if a worker changed the amount meanwhile, that line is left waiting and STALE is reported. */
-export async function confirmExpenses(actor: Actor, jobId: string, seen: { id: string; amount: number }[]) {
+/** Confirms exactly what the admin saw: if a worker changed the amount or the labour receiver meanwhile, that line is left waiting and STALE is reported. */
+export async function confirmExpenses(actor: Actor, jobId: string, seen: { id: string; amount: number; receivedBy?: string | null }[]) {
   assertAdmin(actor);
-  if (!isUuid(jobId) || !seen.length || seen.some((s) => !isUuid(s.id) || !Number.isSafeInteger(s.amount))) throw new PortalError("VALIDATION");
+  if (!isUuid(jobId) || !seen.length || seen.some((s) => !isUuid(s.id) || (s.receivedBy && !isUuid(s.receivedBy)) || !Number.isSafeInteger(s.amount))) throw new PortalError("VALIDATION");
   const db = await getDb();
   const rows = await db.query(
-    `update job_expenses e set confirmed = true from unnest($2::uuid[], $3::bigint[]) as s(id, amount)
-      where e.id = s.id and e.amount = s.amount and e.job_id = $1 returning e.id`,
-    [jobId, seen.map((s) => s.id), seen.map((s) => s.amount)],
+    `update job_expenses e set confirmed = true from unnest($2::uuid[], $3::bigint[], $4::uuid[]) as s(id, amount, received_by)
+      where e.id = s.id and e.amount = s.amount and e.received_by is not distinct from s.received_by and e.job_id = $1 returning e.id`,
+    [jobId, seen.map((s) => s.id), seen.map((s) => s.amount), seen.map((s) => s.receivedBy || null)],
   );
   if (rows.length !== seen.length) throw new PortalError("STALE");
 }
