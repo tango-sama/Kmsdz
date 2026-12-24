@@ -32,8 +32,10 @@ export type AccountInput = {
   received: { id: string; name: string; amount: number }[];
   /** confirmed labour paid to a worker of the job: also listed in `paid` under whoever paid it */
   advances?: { id: string; name: string; amount: number }[];
+  /** payments handed over by this person: owed back to them, and not a job cost */
+  gave?: { id: string; name: string; amount: number }[];
 };
-export type AccountRow = { id: string; name: string; share: number | null; paid: number; profit: number; received: number; advance: number; owed: number };
+export type AccountRow = { id: string; name: string; share: number | null; paid: number; profit: number; received: number; advance: number; gave: number; owed: number };
 export type Account = { price: number | null; cost: number; profit: number | null; rows: AccountRow[]; company: number };
 
 /**
@@ -43,17 +45,19 @@ export type Account = { price: number | null; cost: number; profit: number | nul
  */
 export function computeAccount(a: AccountInput): Account {
   const advances = a.advances ?? [];
+  const given = a.gave ?? [];
   const cost = a.paid.reduce((n, p) => n + p.amount, 0) - advances.reduce((n, p) => n + p.amount, 0);
   const profit = a.price === null ? null : a.price - cost;
   const pool = Math.max(0, profit ?? 0);
-  const names = new Map([...a.workers, ...a.paid, ...a.received, ...advances].map((p) => [p.id, p.name]));
+  const names = new Map([...a.workers, ...a.paid, ...a.received, ...advances, ...given].map((p) => [p.id, p.name]));
   const rows = [...names].map(([id, name]) => {
     const share = a.workers.find((w) => w.id === id)?.share ?? null;
     const paid = a.paid.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
     const received = a.received.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
     const advance = advances.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
+    const gave = given.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
     const part = Math.floor((pool * (share ?? 0)) / 10000);
-    return { id, name, share, paid, profit: part, received, advance, owed: paid + part - received - advance };
+    return { id, name, share, paid, profit: part, received, advance, gave, owed: paid + gave + part - received - advance };
   });
   return { price: a.price, cost, profit, rows, company: pool - rows.reduce((n, r) => n + r.profit, 0) };
 }

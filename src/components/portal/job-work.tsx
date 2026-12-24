@@ -206,6 +206,7 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
                   {r.owed === 0 ? (a.price !== null || r.received > 0 || r.advance > 0) && <b className="text-green-700">{w.settled}</b> : <span className="text-sm text-ink-500">{r.owed >= 0 ? w.owed : a.price === null ? w.advanceLeft : w.over} <b className="text-xl text-ink"><Money v={Math.abs(r.owed)} t={t} /></b></span>}</div>
                 <dl className="mt-1 max-w-md text-sm text-ink-600">
                   <div className="flex justify-between gap-3"><dt>{w.paid}</dt><dd><Money v={r.paid} t={t} /></dd></div>
+                  {r.gave > 0 && <div className="flex justify-between gap-3"><dt>{w.gave}</dt><dd><Money v={r.gave} t={t} /></dd></div>}
                   <div className="flex justify-between gap-3"><dt>{w.profitShare}{r.share !== null && <> (<span className="ltr-isolate">{r.share / 100}%</span>)</>}</dt><dd>{a.profit === null ? "—" : <Money v={r.profit} t={t} />}</dd></div>
                   <div className="flex justify-between gap-3"><dt>{w.received}</dt><dd><Money v={r.received} t={t} /></dd></div>
                   {r.advance > 0 && <div className="flex justify-between gap-3"><dt>{w.advance}</dt><dd><Money v={r.advance} t={t} /></dd></div>}
@@ -215,6 +216,11 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
                     <Fold label={w.pay} className="btn btn-dark !py-2 !text-sm">
                       <ActionForm action={addPaymentAction} className="space-y-3" submitLabel={t.common.save} closeOnSuccess>
                         <input type="hidden" name="jobId" value={job.id} /><input type="hidden" name="userId" value={r.id} />
+                        <fieldset><legend className="label">{w.giver}</legend>
+                          <div className="flex flex-wrap gap-2">
+                            {payers.filter((p) => p.id !== r.id).map((p) => <label key={p.id} className="chip"><input type="radio" name="paidFrom" value={p.id} required className="sr-only" />{p.fullName}</label>)}
+                          </div>
+                          <p className="mt-1.5 text-xs text-ink-500">{w.giverHint}</p></fieldset>
                         <div key={r.owed}><label className="label" htmlFor={`pay-${r.id}`}>{w.amount}</label>
                           <input id={`pay-${r.id}`} name="amount" required inputMode="decimal" dir="ltr" maxLength={16} defaultValue={plainAmount(r.owed)} className="field text-start" />
                           <QuickPick target={`pay-${r.id}`} options={[{ value: plainAmount(r.owed), label: w.full }, { value: plainAmount(Math.ceil(r.owed / 2)), label: w.half }]} /></div>
@@ -234,7 +240,7 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
             <ul>
               {payments.map((p) => (
                 <li key={p.id} className="mt-2 flex flex-wrap items-center justify-between gap-3 text-sm">
-                  <span><b>{p.name}</b> · <Money v={p.amount} t={t} /> · {fmtDate(p.date, locale)}</span>
+                  <span><b>{p.name}</b> · <Money v={p.amount} t={t} /> · {fmtDate(p.date, locale)}<span className="block text-ink-500">{p.fromName ? <>{w.from}: <bdi>{p.fromName}</bdi></> : w.fromCompany}</span></span>
                   <ActionForm action={deletePaymentAction} submitLabel={t.common.delete} submitClassName={small} confirm={w.confirmDeletePayment} inline><input type="hidden" name="id" value={p.id} /></ActionForm>
                 </li>
               ))}

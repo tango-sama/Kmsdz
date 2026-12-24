@@ -192,12 +192,12 @@ describe("expenses, profit and payments", () => {
     assert.equal(await getReceipt(admin, e.id), null);
   });
   it("payments reduce what is owed and cannot exceed it", async () => {
-    await rejects(() => addPayment(admin, id, ahmed.id, 120001 * DA, date), "OVERPAY");
-    await rejects(() => addPayment(ahmed, id, ahmed.id, 100, date), "FORBIDDEN");
-    await addPayment(admin, id, ahmed.id, 120000 * DA, date);
+    await rejects(() => addPayment(admin, id, ahmed.id, 120001 * DA, date, admin.id), "OVERPAY");
+    await rejects(() => addPayment(ahmed, id, ahmed.id, 100, date, admin.id), "FORBIDDEN");
+    await addPayment(admin, id, ahmed.id, 120000 * DA, date, admin.id);
     assert.equal((await row(id, ahmed))!.owed, 0);
-    await rejects(() => addPayment(admin, id, ahmed.id, 1, date), "OVERPAY");
-    const twice = await Promise.allSettled([1, 2].map(() => addPayment(admin, id, karim.id, 80000 * DA, date)));
+    await rejects(() => addPayment(admin, id, ahmed.id, 1, date, admin.id), "OVERPAY");
+    const twice = await Promise.allSettled([1, 2].map(() => addPayment(admin, id, karim.id, 80000 * DA, date, admin.id)));
     assert.equal(twice.filter((r) => r.status === "fulfilled").length, 1, "a double click pays once");
     const p = (await getJobMoney(admin, id)).payments.find((x) => x.userId === karim.id)!;
     await deletePayment(admin, p.id);
@@ -246,8 +246,8 @@ describe("labour paid to a worker of the job", () => {
     assert.deepEqual((await getMyMoney(ahmed, [id])).get(id), { paid: 0, received: 20000 * DA, owed: 70000 * DA });
     assert.deepEqual((await getMyLabour(ahmed, id)).map((x) => x.amount), [20000 * DA]);
     assert.equal((await getMyLabour(karim, id)).length, 0);
-    await rejects(() => addPayment(admin, id, ahmed.id, 70001 * DA, date), "OVERPAY");
-    await addPayment(admin, id, ahmed.id, 70000 * DA, date);
+    await rejects(() => addPayment(admin, id, ahmed.id, 70001 * DA, date, admin.id), "OVERPAY");
+    await addPayment(admin, id, ahmed.id, 70000 * DA, date, admin.id);
     assert.equal((await row(id, ahmed))!.owed, 0);
   });
   it("from a worker it changes nothing until confirmed, and only for the receiver the admin saw", async () => {
@@ -288,9 +288,32 @@ describe("balances", () => {
     await confirmExpenses(admin, b, [{ id: e.id, amount: 300 }]);
     await finishJob(admin, b, 2300);
     assert.deepEqual([(await of(x)).balance, (await of(y)).balance], [600, 1000]);
-    await addPayment(admin, b, y.id, 400, date);
+    await addPayment(admin, b, y.id, 400, date, admin.id);
     assert.equal((await of(y)).balance, 600);
     assert.deepEqual((await of(x)).jobs.map((j) => [j.title, j.owed]), [["Job B", 1300], ["Job A", -700]]);
+  });
+  it("a payment names who gave the money and adds it to their balance; profit is unchanged", async () => {
+    const job = await newJob("Versement");
+    await finishJob(admin, job, 1000);
+    for (const from of ["", customer.id, ahmed.id]) await rejects(() => addPayment(admin, job, ahmed.id, 600, date, from), "PAYER");
+    await addPayment(admin, job, ahmed.id, 600, date, youcef.id);
+    const { account, payments } = await getJobMoney(admin, job);
+    assert.deepEqual([account.cost, account.profit, payments[0].fromName], [0, 1000, "youcef"]);
+    assert.deepEqual([(await row(job, ahmed))!.owed, (await row(job, youcef))!.owed], [0, 600]);
+    assert.equal(account.rows.reduce((n, r) => n + r.owed, 0) + account.company, 1000);
+    assert.ok(await getJob(youcef, job));
+    assert.deepEqual((await getMyMoney(youcef, [job])).get(job), { paid: 600, received: 0, owed: 600 });
+    await deletePayment(admin, payments[0].id);
+    assert.equal(await row(job, youcef), undefined);
+  });
+  it("payments recorded before names were asked still count, as company money", async () => {
+    const db = await getDb();
+    const job = await newJob("Ancien versement");
+    await finishJob(admin, job, 1000);
+    await db.query("insert into job_payments (job_id, user_id, amount, paid_on, created_by) values ($1, $2, 200, $3, $4)", [job, ahmed.id, date, admin.id]);
+    assert.equal((await row(job, ahmed))!.owed, 400);
+    assert.equal(await row(job, admin), undefined);
+    assert.equal((await getJobMoney(admin, job)).payments[0].fromName, null);
   });
   it("a worker gets their own balance only; customers none", async () => {
     const mine = await getBalances(karim);

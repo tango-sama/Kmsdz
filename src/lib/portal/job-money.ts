@@ -12,7 +12,7 @@ import { assertAdmin, assertStaff, EXPENSE_TYPES, isUuid, PortalError, type Acto
 export type Expense = {
   id: string; type: ExpenseType | ""; what: string; amount: number; date: string; paidBy: string; paidByName: string; receivedBy: string | null; receivedByName: string | null; confirmed: boolean; hasReceipt: boolean;
 };
-export type Payment = { id: string; userId: string; name: string; amount: number; date: string };
+export type Payment = { id: string; userId: string; name: string; fromName: string | null; amount: number; date: string };
 export type Upload = { name: string; bytes: Uint8Array };
 
 const validDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
@@ -35,16 +35,17 @@ const mapExpense = (r: any): Expense => ({
 /** Internal: the accounts of several jobs at once. Never return this to a worker as is. */
 async function loadAccounts(jobIds: string[]): Promise<Map<string, Account>> {
   const db = await getDb();
-  const [jobs, workers, paid, received, advances] = await Promise.all([
+  const [jobs, workers, paid, received, advances, gave] = await Promise.all([
     db.query("select id, price_centimes::text as price from jobs where id = any($1::uuid[])", [jobIds]),
     db.query("select w.job_id, u.id, u.full_name, w.share_bp from job_workers w join users u on u.id = w.user_id where w.job_id = any($1::uuid[]) order by u.full_name", [jobIds]),
     db.query("select e.job_id, u.id, u.full_name, sum(e.amount)::text as amount from job_expenses e join users u on u.id = e.paid_by where e.confirmed and e.job_id = any($1::uuid[]) group by e.job_id, u.id order by u.full_name", [jobIds]),
     db.query("select p.job_id, u.id, u.full_name, sum(p.amount)::text as amount from job_payments p join users u on u.id = p.user_id where p.job_id = any($1::uuid[]) group by p.job_id, u.id order by u.full_name", [jobIds]),
     db.query("select e.job_id, u.id, u.full_name, sum(e.amount)::text as amount from job_expenses e join users u on u.id = e.received_by where e.confirmed and e.job_id = any($1::uuid[]) group by e.job_id, u.id order by u.full_name", [jobIds]),
+    db.query("select p.job_id, u.id, u.full_name, sum(p.amount)::text as amount from job_payments p join users u on u.id = p.paid_from where p.job_id = any($1::uuid[]) group by p.job_id, u.id order by u.full_name", [jobIds]),
   ]);
   const of = (rows: any[], jobId: string) => rows.filter((r) => r.job_id === jobId).map((r) => ({ id: r.id, name: r.full_name, amount: Number(r.amount), share: r.share_bp }));
   return new Map(jobs.map((j) => {
-    const input: AccountInput = { price: j.price === null ? null : Number(j.price), workers: of(workers, j.id), paid: of(paid, j.id), received: of(received, j.id), advances: of(advances, j.id) };
+    const input: AccountInput = { price: j.price === null ? null : Number(j.price), workers: of(workers, j.id), paid: of(paid, j.id), received: of(received, j.id), advances: of(advances, j.id), gave: of(gave, j.id) };
     return [j.id, computeAccount(input)];
   }));
 }
@@ -56,18 +57,18 @@ export async function getJobMoney(actor: Actor, jobId: string): Promise<{ accoun
   const [accounts, expenses, payments] = await Promise.all([
     loadAccounts([jobId]),
     db.query(`select ${EXPENSE_COLS} from job_expenses e join users u on u.id = e.paid_by where e.job_id = $1 order by e.spent_on, e.created_at`, [jobId]),
-    db.query("select p.id, p.user_id, u.full_name, p.amount::text as amount, p.paid_on::text as paid_on from job_payments p join users u on u.id = p.user_id where p.job_id = $1 order by p.paid_on, p.created_at", [jobId]),
+    db.query("select p.id, p.user_id, u.full_name, p.amount::text as amount, p.paid_on::text as paid_on, g.full_name as giver from job_payments p join users u on u.id = p.user_id left join users g on g.id = p.paid_from where p.job_id = $1 order by p.paid_on, p.created_at", [jobId]),
   ]);
   const account = accounts.get(jobId);
   if (!account) throw new PortalError("NOT_FOUND");
   return {
     account,
     expenses: expenses.map(mapExpense),
-    payments: payments.map((p) => ({ id: p.id, userId: p.user_id, name: p.full_name, amount: Number(p.amount), date: p.paid_on })),
+    payments: payments.map((p) => ({ id: p.id, userId: p.user_id, name: p.full_name, fromName: p.giver, amount: Number(p.amount), date: p.paid_on })),
   };
 }
 
-/** What a worker may know: the expenses they paid, what they received (labour included) and what they are still owed. */
+/** What a worker may know: what they paid (expenses and payments handed over), what they received (labour included) and what they are still owed. */
 export type MyMoney = { paid: number; received: number; owed: number };
 
 export async function getMyExpenses(actor: Actor, jobId: string): Promise<Expense[]> {
@@ -89,7 +90,7 @@ export async function getMyMoney(actor: Actor, jobIds: string[]): Promise<Map<st
   const mine = new Map<string, MyMoney>();
   for (const [jobId, account] of await loadAccounts(jobIds)) {
     const r = account.rows.find((x) => x.id === actor.id);
-    if (r) mine.set(jobId, { paid: r.paid, received: r.received + r.advance, owed: r.owed });
+    if (r) mine.set(jobId, { paid: r.paid + r.gave, received: r.received + r.advance, owed: r.owed });
   }
   return mine;
 }
@@ -115,7 +116,7 @@ export async function getBalances(actor: Actor): Promise<PersonBalance[]> {
     .map((p) => {
       const mine = jobs.flatMap((j) => {
         const r = accounts.get(j.id)?.rows.find((x) => x.id === p.id);
-        return r && (r.owed || r.paid || r.received || r.advance) ? [{ id: j.id, title: j.title, status: j.status, owed: r.owed }] : [];
+        return r && (r.owed || r.paid || r.received || r.advance || r.gave) ? [{ id: j.id, title: j.title, status: j.status, owed: r.owed }] : [];
       });
       return { id: p.id, name: p.full_name, role: p.role, active: p.active, balance: mine.reduce((n, j) => n + j.owed, 0), jobs: mine };
     })
@@ -295,22 +296,25 @@ export async function finishJob(actor: Actor, jobId: string, price: number | nul
   if (!rows[0]) throw new PortalError("NO_WORKER_START");
 }
 
-export async function addPayment(actor: Actor, jobId: string, userId: string, amount: number | null, date: string) {
+/** The person handing over the money must be named; it is added to what they are owed. */
+export async function addPayment(actor: Actor, jobId: string, userId: string, amount: number | null, date: string, paidFrom: string) {
   assertAdmin(actor);
   if (!isUuid(jobId) || !isUuid(userId)) throw new PortalError("NOT_FOUND");
   if (!validDate(date)) throw new PortalError("VALIDATION");
   if (amount === null || !Number.isSafeInteger(amount) || amount <= 0) throw new PortalError("AMOUNT");
+  if (paidFrom === userId) throw new PortalError("PAYER");
+  await assertPayer(paidFrom);
   const row = (await loadAccounts([jobId])).get(jobId)?.rows.find((r) => r.id === userId);
   if (!row) throw new PortalError("NOT_FOUND");
   if (amount > row.owed) throw new PortalError("OVERPAY");
   const db = await getDb();
   // refuse if another payment to this person was recorded since the check above (double click, two admins)
   const rows = await db.query(
-    `insert into job_payments (job_id, user_id, amount, paid_on, created_by)
-     select $1::uuid, $2::uuid, $3::bigint, $4::date, $5::uuid
+    `insert into job_payments (job_id, user_id, amount, paid_on, created_by, paid_from)
+     select $1::uuid, $2::uuid, $3::bigint, $4::date, $5::uuid, $7::uuid
       where (select coalesce(sum(amount), 0) from job_payments where job_id = $1::uuid and user_id = $2::uuid) = $6::bigint
      returning id`,
-    [jobId, userId, amount, date, actor.id, row.received],
+    [jobId, userId, amount, date, actor.id, row.received, paidFrom],
   );
   if (!rows[0]) throw new PortalError("STALE");
 }

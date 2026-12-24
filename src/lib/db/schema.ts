@@ -159,4 +159,11 @@ export const SCHEMA_STATEMENTS: string[] = [
       create index if not exists job_expenses_receiver_idx on job_expenses(received_by);
     end if;
   end $$`,
+  // the admin or worker who handed over a payment; null on payments recorded before this was asked (company money)
+  `do $$ begin
+    if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'job_payments' and column_name = 'paid_from') then
+      alter table job_payments add column if not exists paid_from uuid references users(id) on delete restrict;
+      create index if not exists job_payments_giver_idx on job_payments(paid_from);
+    end if;
+  end $$`,
 ];

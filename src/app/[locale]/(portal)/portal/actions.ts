@@ -253,7 +253,7 @@ export async function finishJobAction(_: ActionState, fd: FormData): Promise<Act
   return run(fd, requireAdmin, (me) => money.finishJob(me, str(fd, "jobId"), parseAmount(str(fd, "price"))));
 }
 export async function addPaymentAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  return run(fd, requireAdmin, (me) => money.addPayment(me, str(fd, "jobId"), str(fd, "userId"), parseAmount(str(fd, "amount")), str(fd, "date")));
+  return run(fd, requireAdmin, (me) => money.addPayment(me, str(fd, "jobId"), str(fd, "userId"), parseAmount(str(fd, "amount")), str(fd, "date"), str(fd, "paidFrom")));
 }
 export async function deletePaymentAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return run(fd, requireAdmin, (me) => money.deletePayment(me, str(fd, "id")));

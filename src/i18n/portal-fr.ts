@@ -80,6 +80,7 @@ export const portalFr: PortalDict = {
     labourHint: "Le montant est déduit de ce qui est dû à cet employé et ne compte pas dans les coûts du travail. La personne qui a payé est remboursée.",
     balances: "Soldes", myBalance: "Mon solde", allBalances: "Tous les soldes", noBalance: "Aucun mouvement pour le moment.",
     balanceHint: "+ : de l’argent lui est dû. − : trop reçu jusqu’ici. Les dépenses non confirmées ne comptent pas.",
+    giver: "Qui a donné l’argent ?", giverHint: "Le montant est ajouté au solde de cette personne.", gave: "Versements donnés", from: "Donné par", fromCompany: "Argent de l’entreprise",
     deducted: "Confirmée et déduite du compte de l’employé", advance: "Reçu en main-d’œuvre", advanceLeft: "Avance à déduire de sa part", myAdvance: "Avance à déduire de votre part", myLabour: "Main-d’œuvre que vous avez reçue",
     what: "Description (obligatoire)", whatHint: "Ex. : 10 sacs de ciment", amount: "Montant (DA)", clear: "Effacer",
     payer: "Qui a payé ?", paidBy: "Payé par", date: "Date", today: "Aujourd’hui", yesterday: "Hier",
