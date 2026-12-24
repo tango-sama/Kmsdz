@@ -1,0 +1,234 @@
+import { before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { useTestDb, getDb } from "../src/lib/db/index.ts";
+import { SCHEMA_STATEMENTS } from "../src/lib/db/schema.ts";
+import { login } from "../src/lib/auth/login.ts";
+import { registerCustomer } from "../src/lib/auth/register.ts";
+import { createUser, deleteUser, listPayers, setActive } from "../src/lib/portal/users.ts";
+import { addWorker, applyForJob, createJob, declineApplication, deleteJob, getJob, getJobShares, hasApplied, listApplications, listJobs, setJobStatus, updateJob, withdrawApplication } from "../src/lib/portal/jobs.ts";
+import { addExpense, addPayment, confirmExpenses, deleteExpense, deletePayment, finishJob, getJobMoney, getJobTotals, getMyExpenses, getMyMoney, getReceipt, updateExpense } from "../src/lib/portal/job-money.ts";
+import { countUnread, listNotifications, markJobRead } from "../src/lib/portal/notifications.ts";
+import { computeAccount, parseAmount, parseShare } from "../src/lib/portal/money.ts";
+import { PortalError, type Actor } from "../src/lib/portal/types.ts";
+
+const rejects = (fn: () => Promise<unknown>, code: string) => assert.rejects(fn, (e: unknown) => e instanceof PortalError && e.code === code, `expected ${code}`);
+const DA = 100;
+const date = "2026-12-20";
+const PDF = { name: "bon.pdf", bytes: new TextEncoder().encode("%PDF-1.4 bon d'achat") };
+let admin: Actor, ahmed: Actor, karim: Actor, youcef: Actor, customer: Actor;
+const row = async (jobId: string, who: Actor) => (await getJobMoney(admin, jobId)).account.rows.find((r) => r.id === who.id);
+const newJob = (title: string, extra = {}) => createJob(admin, { title, workers: [{ id: ahmed.id, share: 6000 }, { id: karim.id, share: 4000 }], ...extra });
+
+before(async () => {
+  process.env.ADMIN_USERNAME = "boss";
+  process.env.ADMIN_PASSWORD = "Sup3rSecret!";
+  await useTestDb();
+  admin = (await login("boss", "Sup3rSecret!", "9.9.9.9")).actor;
+  const make = async (username: string): Promise<Actor> => {
+    const u = await createUser(admin, { username, fullName: username, role: "worker" });
+    return { id: u.id, role: "worker", username, fullName: username, mustChangePassword: false };
+  };
+  [ahmed, karim, youcef] = [await make("ahmed"), await make("karim"), await make("youcef")];
+  customer = (await registerCustomer({ fullName: "Client", email: "c@example.com", password: "Str0ngPass!x", confirm: "Str0ngPass!x" })).actor;
+});
+
+describe("amounts and percentages", () => {
+  it("reads what people type", () => {
+    for (const s of ["30000", "30 000", "30.000", "30,000", "٣٠٠٠٠", "30\u202f000"]) assert.equal(parseAmount(s), 30000 * DA, s);
+    assert.equal(parseAmount("12,50"), 1250);
+    for (const s of ["", "0", "-5", "abc", "1.2.3", "1e9"]) assert.equal(parseAmount(s), null, s);
+    assert.equal(parseShare("33,33"), 3333);
+    assert.equal(parseShare("60 %"), 6000);
+    assert.equal(parseShare("x"), 0);
+  });
+  it("rounds down and leaves the remainder to the company; a loss gives zero shares", () => {
+    const three = ["a", "b", "c"].map((id) => ({ id, name: id, share: 3333 }));
+    const a = computeAccount({ price: 10001, workers: three, paid: [{ id: "a", name: "a", amount: 1 }], received: [] });
+    assert.equal(a.rows.reduce((n, r) => n + r.owed, 0) + a.company, 10001);
+    const loss = computeAccount({ price: 100, workers: three, paid: [{ id: "a", name: "a", amount: 300 }], received: [] });
+    assert.deepEqual([loss.profit, loss.company, ...loss.rows.map((r) => r.owed)], [-200, 0, 300, 0, 0]);
+  });
+});
+
+describe("workers on a job", () => {
+  it("every job needs a worker with a percentage, unless it is open and not started", async () => {
+    await rejects(() => createJob(admin, { title: "Sans ouvrier" }), "NO_WORKER");
+    await rejects(() => createJob(admin, { title: "Sans ouvrier", open: true, status: "in_progress" }), "NO_WORKER_START");
+    await rejects(() => createJob(admin, { title: "Sans part", workers: [{ id: ahmed.id, share: 0 }] }), "SHARE");
+    await rejects(() => createJob(admin, { title: "Trop", workers: [{ id: ahmed.id, share: 6000 }, { id: karim.id, share: 4001 }] }), "SHARE_TOTAL");
+    await rejects(() => createJob(admin, { title: "Client ouvrier", workers: [{ id: customer.id, share: 100 }] }), "VALIDATION");
+    const id = await createJob(admin, { title: "Poste ouvert", open: true });
+    await rejects(() => setJobStatus(admin, id, "in_progress"), "NO_WORKER_START");
+    await rejects(() => finishJob(admin, id, 100), "NO_WORKER_START");
+    await deleteJob(admin, id);
+  });
+  it("notifies only newly added workers, and an assigned worker sees a hidden job", async () => {
+    const id = await newJob("Chantier discret", { audience: "selected", userIds: [] });
+    assert.ok(await getJob(ahmed, id));
+    assert.equal(await getJob(youcef, id), null);
+    assert.equal(await countUnread(ahmed), 1);
+    await markJobRead(ahmed, id);
+    const workers = [{ id: ahmed.id, share: 5000 }, { id: youcef.id, share: 5000 }];
+    await updateJob(admin, id, { title: "Chantier discret", audience: "selected", workers });
+    await updateJob(admin, id, { title: "Chantier discret", audience: "selected", workers });
+    assert.equal(await countUnread(ahmed), 0);
+    assert.equal(await countUnread(youcef), 1);
+    assert.equal(await countUnread(karim), 0, "a removed worker's notification goes away");
+    assert.equal(await getJob(karim, id), null);
+    assert.deepEqual((await getJobShares(admin, id)).map((s) => s.share), [5000, 5000]);
+    await rejects(() => addWorker(admin, id, karim.id, 100), "SHARE_TOTAL");
+    await deleteJob(admin, id);
+    assert.equal(await countUnread(youcef), 0);
+  });
+  it("a deactivated worker already on a job does not block editing it", async () => {
+    const id = await newJob("Ancien");
+    await setActive(admin, karim.id, false);
+    await updateJob(admin, id, { title: "Ancien 2", workers: [{ id: ahmed.id, share: 6000 }, { id: karim.id, share: 4000 }] });
+    await rejects(() => createJob(admin, { title: "Nouveau", workers: [{ id: karim.id, share: 1 }] }), "VALIDATION");
+    await setActive(admin, karim.id, true);
+    await deleteJob(admin, id);
+  });
+});
+
+describe("applications", () => {
+  let id = "";
+  before(async () => { id = await createJob(admin, { title: "Peinture école", open: true }); });
+  it("a worker applies once, the admin is notified, and withdrawing clears it", async () => {
+    await applyForJob(ahmed, id);
+    await applyForJob(ahmed, id);
+    assert.equal((await listNotifications(admin, { unreadOnly: true })).filter((n) => n.kind === "application").length, 1);
+    await withdrawApplication(ahmed, id);
+    assert.equal(await countUnread(admin), 0);
+    assert.equal(await hasApplied(ahmed, id), false);
+  });
+  it("only an admin can accept, and only then does the worker join", async () => {
+    await applyForJob(ahmed, id);
+    await applyForJob(karim, id);
+    await rejects(() => addWorker(ahmed, id, ahmed.id, 5000), "FORBIDDEN");
+    await rejects(() => declineApplication(ahmed, id, karim.id), "FORBIDDEN");
+    await rejects(() => addExpense(ahmed, id, { what: "Peinture", amount: 100, date }), "FORBIDDEN");
+    await addWorker(admin, id, ahmed.id, 5000);
+    await declineApplication(admin, id, karim.id);
+    assert.equal((await listApplications(admin, id)).length, 0);
+    assert.equal((await listNotifications(ahmed))[0].kind, "app_accepted");
+    assert.equal((await listNotifications(karim))[0].kind, "app_declined");
+    assert.equal(await countUnread(admin), 0, "answered applications need no attention");
+    await rejects(() => applyForJob(ahmed, id), "NOT_OPEN");
+  });
+  it("closed, hidden and foreign jobs refuse applications", async () => {
+    await rejects(() => applyForJob(customer, id), "FORBIDDEN");
+    const hidden = await createJob(admin, { title: "Caché", open: true, audience: "selected" });
+    await rejects(() => applyForJob(youcef, hidden), "NOT_FOUND");
+    await finishJob(admin, id, 1000 * DA);
+    await rejects(() => applyForJob(youcef, id), "NOT_OPEN");
+    await deleteJob(admin, hidden);
+    await deleteJob(admin, id);
+  });
+});
+
+describe("expenses, profit and payments", () => {
+  let id = "", waiting = "";
+  before(async () => { id = await newJob("Villa"); });
+  it("the example from the plan: 200,000 with 50,000 of expenses, 60/40", async () => {
+    await addExpense(admin, id, { what: "Ciment", amount: 30000 * DA, date, paidBy: ahmed.id }, PDF);
+    await addExpense(admin, id, { what: "Transport", amount: 20000 * DA, date, paidBy: karim.id });
+    assert.equal((await row(id, ahmed))!.owed, 30000 * DA, "before the price: what they paid");
+    await finishJob(admin, id, 200000 * DA);
+    assert.equal((await getJob(admin, id))!.status, "done");
+    assert.equal((await row(id, ahmed))!.owed, 120000 * DA);
+    assert.equal((await row(id, karim))!.owed, 80000 * DA);
+  });
+  it("a worker's expense is theirs, waits, and notifies the admin", async () => {
+    waiting = await addExpense(karim, id, { what: "Clous", amount: 2000 * DA, date, paidBy: ahmed.id });
+    assert.equal((await getJobMoney(admin, id)).expenses.find((e) => e.id === waiting)!.paidBy, karim.id, "cannot use another name");
+    assert.equal((await getJobMoney(admin, id)).account.cost, 50000 * DA);
+    assert.equal(await countUnread(admin), 1);
+    assert.equal((await getJobTotals(admin, [id])).get(id)!.waiting, 1);
+    await rejects(() => addExpense(youcef, id, { what: "Intrus", amount: 100, date }), "FORBIDDEN");
+    await rejects(() => addExpense(customer, id, { what: "Intrus", amount: 100, date }), "FORBIDDEN");
+    await rejects(() => confirmExpenses(karim, id, [{ id: waiting, amount: 2000 * DA }]), "FORBIDDEN");
+    await rejects(() => updateExpense(ahmed, waiting, { what: "Clous", amount: 1, date }), "STALE");
+  });
+  it("confirms only what the admin saw, then the worker can no longer change it", async () => {
+    await updateExpense(karim, waiting, { what: "Clous", amount: 3000 * DA, date });
+    assert.equal(await countUnread(admin), 1, "a correction does not notify twice");
+    await rejects(() => confirmExpenses(admin, id, [{ id: waiting, amount: 2000 * DA }]), "STALE");
+    assert.equal((await getJobMoney(admin, id)).account.cost, 50000 * DA);
+    await confirmExpenses(admin, id, [{ id: waiting, amount: 3000 * DA }]);
+    assert.equal(await countUnread(admin), 0);
+    const { account } = await getJobMoney(admin, id);
+    assert.deepEqual([account.cost, account.profit], [53000 * DA, 147000 * DA]);
+    await rejects(() => updateExpense(karim, waiting, { what: "Clous", amount: 1, date }), "STALE");
+    await rejects(() => deleteExpense(karim, waiting), "STALE");
+    await deleteExpense(admin, waiting);
+  });
+  it("validates expenses and the payer", async () => {
+    await rejects(() => addExpense(admin, id, { what: "Fer", amount: 100, date, paidBy: "" }), "PAYER");
+    await rejects(() => addExpense(admin, id, { what: "Fer", amount: 100, date, paidBy: customer.id }), "PAYER");
+    await rejects(() => addExpense(admin, id, { what: "Fer", amount: null, date, paidBy: admin.id }), "AMOUNT");
+    await rejects(() => addExpense(admin, id, { what: "Fer", amount: 100, date: "2026-02-31", paidBy: admin.id }), "VALIDATION");
+    await rejects(() => addExpense(admin, id, { what: "Fer", amount: 100, date, paidBy: admin.id }, { name: "x.docx", bytes: new Uint8Array([0x50, 0x4b, 3, 4]) }), "FILE_TYPE");
+    assert.ok((await listPayers(admin)).some((p) => p.id === admin.id));
+    assert.ok(!(await listPayers(admin)).some((p) => p.id === customer.id));
+  });
+  it("a receipt opens only for admins and its payer, and can be replaced or removed", async () => {
+    const e = (await getJobMoney(admin, id)).expenses.find((x) => x.what === "Ciment")!;
+    assert.ok(e.hasReceipt);
+    assert.equal((await getReceipt(admin, e.id))!.mime, "application/pdf");
+    assert.deepEqual(new Uint8Array((await getReceipt(ahmed, e.id))!.data), PDF.bytes);
+    assert.equal(await getReceipt(karim, e.id), null);
+    assert.equal(await getReceipt(customer, e.id), null);
+    const same = { what: e.what, amount: e.amount, date: e.date, paidBy: e.paidBy };
+    await updateExpense(admin, e.id, same);
+    assert.ok(await getReceipt(admin, e.id), "kept when nothing is chosen");
+    await updateExpense(admin, e.id, same, { removeReceipt: true });
+    assert.equal(await getReceipt(admin, e.id), null);
+  });
+  it("payments reduce what is owed and cannot exceed it", async () => {
+    await rejects(() => addPayment(admin, id, ahmed.id, 120001 * DA, date), "OVERPAY");
+    await rejects(() => addPayment(ahmed, id, ahmed.id, 100, date), "FORBIDDEN");
+    await addPayment(admin, id, ahmed.id, 120000 * DA, date);
+    assert.equal((await row(id, ahmed))!.owed, 0);
+    await rejects(() => addPayment(admin, id, ahmed.id, 1, date), "OVERPAY");
+    const twice = await Promise.allSettled([1, 2].map(() => addPayment(admin, id, karim.id, 80000 * DA, date)));
+    assert.equal(twice.filter((r) => r.status === "fulfilled").length, 1, "a double click pays once");
+    const p = (await getJobMoney(admin, id)).payments.find((x) => x.userId === karim.id)!;
+    await deletePayment(admin, p.id);
+    assert.equal((await row(id, karim))!.owed, 80000 * DA);
+  });
+  it("workers get their own amounts and nothing about price, profit or percentages", async () => {
+    await rejects(() => getJobMoney(ahmed, id), "FORBIDDEN");
+    await rejects(() => getJobTotals(ahmed, [id]), "FORBIDDEN");
+    await rejects(() => getJobShares(ahmed, id), "FORBIDDEN");
+    assert.deepEqual((await getMyMoney(ahmed, [id])).get(id), { paid: 30000 * DA, received: 120000 * DA, owed: 0 });
+    assert.deepEqual((await getMyExpenses(ahmed, id)).map((e) => e.what), ["Ciment"]);
+    assert.equal((await getMyMoney(youcef, [id])).size, 0);
+    const seen = JSON.stringify([await getJob(ahmed, id), await listJobs(ahmed)]);
+    assert.ok(!/price|share|profit|20000000/i.test(seen), seen);
+  });
+  it("someone outside the job who paid can see it and is paid back", async () => {
+    const hidden = await newJob("Caché payé", { audience: "selected" });
+    await addExpense(admin, hidden, { what: "Avance", amount: 500, date, paidBy: youcef.id });
+    assert.ok(await getJob(youcef, hidden));
+    assert.equal((await getMyMoney(youcef, [hidden])).get(hidden)!.owed, 500);
+  });
+  it("money history cannot be deleted", async () => {
+    await rejects(() => deleteJob(admin, id), "HAS_MONEY");
+    await rejects(() => deleteUser(admin, ahmed.id), "HAS_MONEY");
+    assert.ok(await getJob(admin, id));
+  });
+});
+
+describe("upgrading the live database", () => {
+  it("adds the new tables to an existing one and keeps its jobs; running it again changes nothing", async () => {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const pg = new PGlite();
+    const before = SCHEMA_STATEMENTS.slice(0, -1);
+    for (const q of before) await pg.query(q);
+    await pg.query("insert into jobs (title, status) values ('Ancien chantier', 'in_progress')");
+    for (let i = 0; i < 2; i++) for (const q of SCHEMA_STATEMENTS) await pg.query(q);
+    const r = await pg.query<{ title: string; open: boolean; price_centimes: null }>("select title, open, price_centimes from jobs");
+    assert.deepEqual(r.rows, [{ title: "Ancien chantier", open: false, price_centimes: null }]);
+    assert.ok(await getDb());
+  });
+});

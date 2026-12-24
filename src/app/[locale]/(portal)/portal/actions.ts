@@ -1,6 +1,6 @@
 "use server";
 
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { isLocale, type Locale } from "@/i18n/config";
 import { login } from "@/lib/auth/login";
@@ -9,10 +9,13 @@ import { clearSessionCookie, clientIp, getSessionToken, homeFor, requireActor, r
 import { registerCustomer } from "@/lib/auth/register";
 import { rateLimit } from "@/lib/ratelimit";
 import { isDbConfigured } from "@/lib/db";
-import { PortalError } from "@/lib/portal/types";
+import { PortalError, type Actor } from "@/lib/portal/types";
 import type { ActionState } from "@/lib/portal/action-types";
 import * as users from "@/lib/portal/users";
 import * as jobs from "@/lib/portal/jobs";
+import * as money from "@/lib/portal/job-money";
+import { markJobRead } from "@/lib/portal/notifications";
+import { parseAmount, parseShare } from "@/lib/portal/money";
 import * as files from "@/lib/portal/files";
 import * as news from "@/lib/portal/news";
 
@@ -143,6 +146,8 @@ export async function deleteUserAction(_: ActionState, fd: FormData): Promise<Ac
 const jobInput = (fd: FormData): jobs.JobInput => ({
   title: str(fd, "title"), description: str(fd, "description"), location: str(fd, "location"), client: str(fd, "client"),
   status: (str(fd, "status") || "new") as jobs.JobInput["status"], priority: (str(fd, "priority") || "normal") as jobs.JobInput["priority"], startDate: str(fd, "startDate"), dueDate: str(fd, "dueDate"),
+  open: str(fd, "open") === "on",
+  workers: fd.getAll("workerIds").filter((v): v is string => typeof v === "string").map((id) => ({ id, share: parseShare(str(fd, `share_${id}`)) })),
   ...audienceOf(fd),
 });
 
@@ -189,6 +194,76 @@ export async function deleteJobAction(_: ActionState, fd: FormData): Promise<Act
   }
   refresh(locale);
   redirect(`/${locale}/portal/jobs`);
+}
+
+/* ---------------- job workers and applications ---------------- */
+
+/** Every action below follows the same shape: identify the user, call the library (which checks the rights), refresh. */
+async function run(fd: FormData, guard: typeof requireActor | typeof requireAdmin, work: (me: Actor) => Promise<unknown>): Promise<ActionState> {
+  const locale = localeOf(fd);
+  try {
+    await work(await guard(locale));
+  } catch (e) {
+    unstable_rethrow(e); // redirects of signed-out users
+    return fail(e);
+  }
+  refresh(locale);
+  return done();
+}
+
+export async function addWorkerAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireAdmin, (me) => jobs.addWorker(me, str(fd, "jobId"), str(fd, "userId"), parseShare(str(fd, "share"))));
+}
+export async function declineApplicationAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireAdmin, (me) => jobs.declineApplication(me, str(fd, "jobId"), str(fd, "userId")));
+}
+export async function applyAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireActor, (me) => jobs.applyForJob(me, str(fd, "jobId")));
+}
+export async function withdrawAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireActor, (me) => jobs.withdrawApplication(me, str(fd, "jobId")));
+}
+
+/* ---------------- job money ---------------- */
+
+const expenseInput = (fd: FormData): money.ExpenseInput => ({ what: str(fd, "what"), amount: parseAmount(str(fd, "amount")), date: str(fd, "date"), paidBy: str(fd, "paidBy") });
+
+async function receiptOf(fd: FormData): Promise<money.Upload | null> {
+  const f = fd.get("receipt");
+  if (!(f instanceof File) || f.size === 0) return null;
+  if (f.size > 4 * 1024 * 1024) throw new PortalError("FILE_SIZE");
+  return { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) };
+}
+
+export async function addExpenseAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireActor, async (me) => money.addExpense(me, str(fd, "jobId"), expenseInput(fd), await receiptOf(fd)));
+}
+export async function updateExpenseAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireActor, async (me) => money.updateExpense(me, str(fd, "id"), expenseInput(fd), { file: await receiptOf(fd), removeReceipt: str(fd, "removeReceipt") === "on" }));
+}
+export async function deleteExpenseAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireActor, (me) => money.deleteExpense(me, str(fd, "id")));
+}
+/** `seen` holds "id:amount" for each line, so that only what the admin had on screen is confirmed. */
+export async function confirmExpensesAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const seen = fd.getAll("seen").map((v) => String(v).split(":")).map(([id, amount]) => ({ id, amount: Number(amount) }));
+  return run(fd, requireAdmin, (me) => money.confirmExpenses(me, str(fd, "jobId"), seen));
+}
+export async function finishJobAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireAdmin, (me) => money.finishJob(me, str(fd, "jobId"), parseAmount(str(fd, "price"))));
+}
+export async function addPaymentAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireAdmin, (me) => money.addPayment(me, str(fd, "jobId"), str(fd, "userId"), parseAmount(str(fd, "amount")), str(fd, "date")));
+}
+export async function deletePaymentAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireAdmin, (me) => money.deletePayment(me, str(fd, "id")));
+}
+
+/** Called when a job page with unread notifications is opened. */
+export async function markJobReadAction(locale: Locale, jobId: string) {
+  if (!isLocale(locale) || typeof jobId !== "string") return;
+  await markJobRead(await requireActor(locale), jobId);
+  refresh(locale);
 }
 
 /* ---------------- files (admin) ---------------- */

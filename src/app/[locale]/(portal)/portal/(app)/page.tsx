@@ -7,6 +7,8 @@ import { requireActor } from "@/lib/auth/server";
 import { listJobs } from "@/lib/portal/jobs";
 import { listFiles } from "@/lib/portal/files";
 import { listPosts } from "@/lib/portal/news";
+import { NotificationList } from "@/components/portal/notification-list";
+import { listNotifications } from "@/lib/portal/notifications";
 import { Empty, PriorityPill, StatusPill } from "@/components/portal/bits";
 
 export default async function Dashboard({ params }: { params: Promise<{ locale: string }> }) {
@@ -15,7 +17,7 @@ export default async function Dashboard({ params }: { params: Promise<{ locale: 
   const me = await requireActor(locale);
   const t = getPortalDict(locale);
   const base = `/${locale}/portal`;
-  const [jobs, files, posts] = await Promise.all([listJobs(me), listFiles(me, { limit: 200 }), listPosts(30)]);
+  const [notes, jobs, files, posts] = await Promise.all([listNotifications(me, { unreadOnly: true, limit: 5 }), listJobs(me), listFiles(me, { limit: 200 }), listPosts(30)]);
   const active = jobs.filter((j) => j.status !== "done");
   const urgent = active.filter((j) => j.priority === "urgent").length;
 
@@ -29,6 +31,7 @@ export default async function Dashboard({ params }: { params: Promise<{ locale: 
     <>
       <h1 className="text-2xl font-extrabold sm:text-3xl">{t.dashboard.hello}{locale === "ar" ? "،" : ","} {me.fullName}</h1>
       <p className="mt-1 text-ink-500">{t.dashboard.lead}</p>
+      <NotificationList notes={notes} locale={locale} t={t} className="mt-6" />
 
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
         {stats.map((s) => (

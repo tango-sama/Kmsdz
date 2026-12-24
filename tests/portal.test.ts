@@ -144,10 +144,12 @@ describe("user administration", () => {
 
 describe("jobs and visibility", () => {
   let publicJob = "", secretJob = "", aliOnlyJob = "";
+  let crew: { id: string; share: number }[] = []; // every job needs a worker
   before(async () => {
-    publicJob = await createJob(admin, { title: "Étanchéité villa Touggourt", audience: "all", dueDate: "2027-01-15", priority: "urgent" });
-    secretJob = await createJob(admin, { title: "Job confidentiel direction", audience: "selected", userIds: [] });
-    aliOnlyJob = await createJob(admin, { title: "Chantier solaire - équipe Ali", audience: "selected", userIds: [ali.id, "not-a-uuid"] });
+    crew = [{ id: (await createUser(admin, { username: "omar", fullName: "Omar Saidi", role: "worker" })).id, share: 5000 }];
+    publicJob = await createJob(admin, { title: "Étanchéité villa Touggourt", audience: "all", dueDate: "2027-01-15", priority: "urgent", workers: crew });
+    secretJob = await createJob(admin, { title: "Job confidentiel direction", audience: "selected", userIds: [], workers: crew });
+    aliOnlyJob = await createJob(admin, { title: "Chantier solaire - équipe Ali", audience: "selected", userIds: [ali.id, "not-a-uuid"], workers: crew });
   });
   it("admin sees all, each worker sees only what they are allowed", async () => {
     assert.equal((await listJobs(admin)).length, 3);
@@ -162,10 +164,10 @@ describe("jobs and visibility", () => {
     assert.equal(await getJob(sara, "../../etc/passwd"), null);
   });
   it("admin can change who sees a job, and its status", async () => {
-    await updateJob(admin, aliOnlyJob, { title: "Chantier solaire - équipe Ali", audience: "selected", userIds: [sara.id] });
+    await updateJob(admin, aliOnlyJob, { title: "Chantier solaire - équipe Ali", audience: "selected", userIds: [sara.id], workers: crew });
     assert.equal(await getJob(ali, aliOnlyJob), null);
     assert.ok(await getJob(sara, aliOnlyJob));
-    await updateJob(admin, aliOnlyJob, { title: "Chantier solaire", audience: "all" });
+    await updateJob(admin, aliOnlyJob, { title: "Chantier solaire", audience: "all", workers: crew });
     assert.ok(await getJob(ali, aliOnlyJob));
     await setJobStatus(admin, aliOnlyJob, "done");
     assert.equal((await listJobs(ali, { status: "done" })).length, 1);
@@ -179,7 +181,7 @@ describe("jobs and visibility", () => {
     assert.equal(list[list.length - 1].status, "done");
   });
   it("SQL injection attempts are inert", async () => {
-    const id = await createJob(admin, { title: "'); drop table jobs; --", description: "Robert'); DROP TABLE users;--" });
+    const id = await createJob(admin, { title: "'); drop table jobs; --", description: "Robert'); DROP TABLE users;--", workers: crew });
     assert.ok(await getJob(admin, id));
     assert.ok((await listJobs(admin, { status: "new'; drop table jobs;--" })).length >= 1);
     assert.ok((await listFiles(admin, { q: "%' or 1=1 --" })).length === 0);
@@ -218,7 +220,7 @@ describe("files, printing access and hiding", () => {
     assert.equal((await listFiles(admin, { category: "plans" })).length, 1);
   });
   it("does not leak the title of a hidden job linked to a visible file", async () => {
-    const j = await createJob(admin, { title: "Projet secret XYZ", audience: "selected", userIds: [] });
+    const j = await createJob(admin, { title: "Projet secret XYZ", audience: "selected", userIds: [], open: true });
     const f = await createFile(admin, { title: "Notice liée", jobId: j }, { name: "n.pdf", bytes: PDF });
     assert.equal((await listFiles(sara)).find((x) => x.id === f)?.jobTitle, null);
     assert.equal((await listFiles(admin)).find((x) => x.id === f)?.jobTitle, "Projet secret XYZ");

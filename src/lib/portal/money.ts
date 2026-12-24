@@ -1,0 +1,54 @@
+/** Money helpers shared by the browser and the server. Amounts are whole centimes, percentages are basis points. */
+
+const latin = (s: string) => s.trim().replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660)).replace(/٫/g, ".").replace(/[٬\s\u00a0\u202f]/g, "");
+
+/** "30 000", "30.000", "30000,50" or Arabic digits -> centimes; null when it is not a positive amount. */
+export function parseAmount(raw: string): number | null {
+  let s = latin(raw);
+  if (/^\d{1,3}([.,]\d{3})+$/.test(s)) s = s.replace(/[.,]/g, "");
+  s = s.replace(",", ".");
+  if (!/^\d{1,10}(\.\d{1,2})?$/.test(s)) return null;
+  const c = Math.round(Number(s) * 100);
+  return c > 0 ? c : null;
+}
+
+/** "33,33" -> 3333 basis points; 0 when it is not a percentage. */
+export function parseShare(raw: string): number {
+  const s = latin(raw).replace("%", "").replace(",", ".");
+  return /^\d{1,3}(\.\d{1,2})?$/.test(s) ? Math.round(Number(s) * 100) : 0;
+}
+
+export const plainAmount = (centimes: number) => String(centimes / 100);
+
+export function fmtAmount(centimes: number): string {
+  return (centimes / 100).toLocaleString("fr-FR", { minimumFractionDigits: centimes % 100 ? 2 : 0, maximumFractionDigits: 2 });
+}
+
+export type AccountInput = {
+  price: number | null;
+  workers: { id: string; name: string; share: number }[];
+  /** confirmed expenses only */
+  paid: { id: string; name: string; amount: number }[];
+  received: { id: string; name: string; amount: number }[];
+};
+export type AccountRow = { id: string; name: string; share: number | null; paid: number; profit: number; received: number; owed: number };
+export type Account = { price: number | null; cost: number; profit: number | null; rows: AccountRow[]; company: number };
+
+/**
+ * Everyone first gets back what they paid, then their percentage of the profit, minus what they already received.
+ * At a loss the shares are zero and the company carries it. Shares round down; the remainder stays with the company.
+ */
+export function computeAccount(a: AccountInput): Account {
+  const cost = a.paid.reduce((n, p) => n + p.amount, 0);
+  const profit = a.price === null ? null : a.price - cost;
+  const pool = Math.max(0, profit ?? 0);
+  const names = new Map([...a.workers, ...a.paid, ...a.received].map((p) => [p.id, p.name]));
+  const rows = [...names].map(([id, name]) => {
+    const share = a.workers.find((w) => w.id === id)?.share ?? null;
+    const paid = a.paid.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
+    const received = a.received.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
+    const part = Math.floor((pool * (share ?? 0)) / 10000);
+    return { id, name, share, paid, profit: part, received, owed: paid + part - received };
+  });
+  return { price: a.price, cost, profit, rows, company: pool - rows.reduce((n, r) => n + r.profit, 0) };
+}

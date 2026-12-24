@@ -14,11 +14,12 @@ type Props = {
   successMessage?: string;
   resetOnSuccess?: boolean;
   confirm?: string;
+  closeOnSuccess?: boolean; // closes the <details> that holds the form
   hideSubmit?: boolean;
   inline?: boolean; // compact (no message box; errors as small text)
 };
 
-export function ActionForm({ action, children, className = "", submitLabel, submitClassName = "btn btn-primary", successMessage, resetOnSuccess, confirm, hideSubmit, inline }: Props) {
+export function ActionForm({ action, children, className = "", submitLabel, submitClassName = "btn btn-primary", successMessage, resetOnSuccess, closeOnSuccess, confirm, hideSubmit, inline }: Props) {
   const { locale, t } = usePortal();
   // Any thrown error (413 from the host for an oversized upload, network drop, deploy mismatch...) becomes a
   // visible message instead of crashing the page. Redirects must pass through untouched.
@@ -37,6 +38,7 @@ export function ActionForm({ action, children, className = "", submitLabel, subm
 
   useEffect(() => {
     if (state?.ok && resetOnSuccess) ref.current?.reset();
+    if (state?.ok && closeOnSuccess) ref.current?.closest("details")?.removeAttribute("open");
     if (state?.nonce) {
       setShown(state.nonce);
       if (state.ok && !state.temp) {
@@ -44,7 +46,7 @@ export function ActionForm({ action, children, className = "", submitLabel, subm
         return () => clearTimeout(id);
       }
     }
-  }, [state, resetOnSuccess]);
+  }, [state, resetOnSuccess, closeOnSuccess]);
 
   const show = shown !== null && state?.nonce === shown;
   const error = show && state?.error ? (t.errors as Record<string, string>)[state.error] || t.errors.UNKNOWN : "";

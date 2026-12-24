@@ -67,6 +67,10 @@ html[lang^="fr"] h2 {
     @apply block w-full rounded-xl border border-ink/15 bg-white px-4 py-3 text-base text-ink placeholder:text-ink-400 transition focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/15;
   }
   .field[aria-invalid="true"] { @apply border-red-500 focus:ring-red-500/15; }
+  /* one-tap choices */
+  .chip { @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-full border border-ink/20 bg-white px-4 py-1.5 text-sm font-bold text-ink transition hover:border-brand; }
+  .chip[aria-pressed="true"], .chip:has(input:checked) { @apply border-brand bg-brand text-ink; }
+  .chip:has(input:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
   .label { @apply mb-1.5 block text-sm font-bold text-ink-700; }
 }
 

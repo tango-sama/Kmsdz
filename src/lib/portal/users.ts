@@ -6,6 +6,14 @@ import { deleteUserSessions } from "@/lib/auth/session";
 import { normalizeUsername } from "@/lib/auth/login";
 import { assertAdmin, isUuid, PortalError, type Actor, type Role } from "./types";
 
+/** Active workers and admins: anyone who can be named as the payer of an expense. */
+export async function listPayers(actor: Actor): Promise<{ id: string; fullName: string }[]> {
+  assertAdmin(actor);
+  const db = await getDb();
+  const rows = await db.query("select id, full_name from users where role in ('worker','admin') and active = true order by role desc, full_name");
+  return rows.map((r) => ({ id: r.id, fullName: r.full_name }));
+}
+
 export type UserRow = { id: string; username: string; fullName: string; role: Role; active: boolean; mustChangePassword: boolean; createdAt: Date; lastLoginAt: Date | null };
 
 const createSchema = z.object({
@@ -90,7 +98,16 @@ export async function deleteUser(actor: Actor, userId: string) {
   const [u] = await db.query<{ role: Role; active: boolean }>("select role, active from users where id = $1", [userId]);
   if (!u) throw new PortalError("NOT_FOUND");
   if (u.role === "admin" && u.active && (await activeAdminCount(userId)) === 0) throw new PortalError("LAST_ADMIN");
-  await db.query("delete from users where id = $1", [userId]); // cascades to sessions, grants, posts, comments
+  // cascades to sessions, grants, posts, comments. Someone with money recorded on a job can only be deactivated.
+  const gone = await db.query(
+    `delete from users u where u.id = $1
+        and not exists (select 1 from job_expenses e where e.paid_by = u.id)
+        and not exists (select 1 from job_payments p where p.user_id = u.id)
+        and not exists (select 1 from job_workers w join jobs j on j.id = w.job_id where w.user_id = u.id and j.price_centimes is not null)
+      returning u.id`,
+    [userId],
+  );
+  if (!gone[0]) throw new PortalError("HAS_MONEY");
 }
 
 export async function changeOwnPassword(actor: Actor, current: string, next: string, confirm: string, keepToken?: string) {

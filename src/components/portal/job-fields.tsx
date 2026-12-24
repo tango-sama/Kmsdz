@@ -2,8 +2,9 @@ import type { Job } from "@/lib/portal/jobs";
 import type { PortalDict } from "@/i18n/portal";
 import { JOB_PRIORITIES, JOB_STATUSES } from "@/lib/portal/types";
 import { AudiencePicker } from "./audience-picker";
+import { WorkerShares } from "./worker-shares";
 
-export function JobFields({ t, job, workers, grantIds }: { t: PortalDict; job?: Job; workers: { id: string; fullName: string; username: string }[]; grantIds?: string[] }) {
+export function JobFields({ t, job, workers, grantIds, shares }: { t: PortalDict; shares?: { id: string; fullName: string; share: number }[]; job?: Job; workers: { id: string; fullName: string; username: string }[]; grantIds?: string[] }) {
   const f = t.jobs.fields;
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -17,6 +18,7 @@ export function JobFields({ t, job, workers, grantIds }: { t: PortalDict; job?: 
         <select id="priority" name="priority" defaultValue={job?.priority ?? "normal"} className="field">{JOB_PRIORITIES.map((s) => <option key={s} value={s}>{t.jobs.priority[s]}</option>)}</select></div>
       <div><label className="label" htmlFor="startDate">{f.startDate}</label><input id="startDate" name="startDate" type="date" dir="ltr" defaultValue={job?.startDate ?? ""} className="field text-start" /></div>
       <div><label className="label" htmlFor="dueDate">{f.dueDate}</label><input id="dueDate" name="dueDate" type="date" dir="ltr" defaultValue={job?.dueDate ?? ""} className="field text-start" /></div>
+      <div className="sm:col-span-2"><WorkerShares workers={workers} current={shares ?? []} defaultOpen={job?.open ?? false} /></div>
       <div className="sm:col-span-2"><AudiencePicker workers={workers} defaultAudience={job?.audience ?? "all"} defaultIds={grantIds ?? []} /></div>
     </div>
   );

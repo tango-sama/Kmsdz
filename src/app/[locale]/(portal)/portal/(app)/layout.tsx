@@ -2,11 +2,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
-import { ExternalLink, LogOut } from "lucide-react";
+import { Bell, ExternalLink, LogOut } from "lucide-react";
 import { getDict } from "@/i18n";
 import { getPortalDict } from "@/i18n/portal";
 import { isLocale } from "@/i18n/config";
 import { getCurrentActor } from "@/lib/auth/server";
+import { countUnread } from "@/lib/portal/notifications";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { PortalNav, type NavItem } from "@/components/portal/portal-nav";
 import { logoutAction } from "../actions";
@@ -20,6 +21,8 @@ export default async function AppLayout({ children, params }: { children: ReactN
   const t = getPortalDict(locale);
   const d = getDict(locale);
   const base = `/${locale}/portal`;
+
+  const unread = actor.mustChangePassword ? 0 : await countUnread(actor);
 
   const items: NavItem[] = actor.mustChangePassword
     ? []
@@ -49,7 +52,7 @@ export default async function AppLayout({ children, params }: { children: ReactN
           <Image src="/images/brand/logo-dark.png" alt="KMS" width={648} height={487} className="h-12 w-auto" />
           <span className="leading-tight"><span className="block text-sm font-extrabold">{t.name}</span><span className="block text-xs text-white/60">KMS</span></span>
         </Link>
-        <PortalNav items={items} locale={locale} variant="side" label={t.nav.menu} />
+        <PortalNav items={items.length ? [...items, { key: "notifications", href: `${base}/notifications`, label: t.notes.title, count: unread }] : []} locale={locale} variant="side" label={t.nav.menu} />
         <div className="mt-auto space-y-1 border-t border-white/10 pt-4">
           <Link href={`${base}/account`} className="block rounded-xl bg-white/5 px-4 py-3 hover:bg-white/10">
             <span className="block truncate text-sm font-extrabold">{actor.fullName}</span>
@@ -68,6 +71,12 @@ export default async function AppLayout({ children, params }: { children: ReactN
           <span className="text-sm font-extrabold">{t.name}</span>
         </Link>
         <div className="flex items-center gap-2">
+          {items.length > 0 && (
+            <Link href={`${base}/notifications`} aria-label={unread ? `${t.notes.title}: ${unread}` : t.notes.title} className="relative grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/10">
+              <Bell className="h-4 w-4" aria-hidden />
+              {unread > 0 && <span className="absolute -top-1.5 -end-1.5 min-w-5 rounded-full bg-red-600 px-1 text-center text-xs font-bold leading-5" aria-hidden>{unread}</span>}
+            </Link>
+          )}
           <Link href={`${base}/account`} className="max-w-[7rem] truncate rounded-lg bg-white/10 px-3 py-2 text-xs font-bold">{actor.fullName}</Link>
           <form action={logoutAction}>
             <input type="hidden" name="locale" value={locale} />

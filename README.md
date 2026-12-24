@@ -106,6 +106,15 @@ URL: `https://www.kms-dz.com/ar/portal` (French: `/fr/portal`) — linked discre
 **What workers get** — dashboard · *Jobs* (current jobs, status/priority/due date, related files) · *Files* (forms, plans, procedures: search, open in a new tab to **print**, download) · *News* (post, comment; admin can pin/moderate) · own account / password change.
 **What the admin gets (same pages, extra controls)** — create / edit / delete jobs and change their status · upload / edit / delete files · **choose, for every job and file, "all workers" or "selected workers only"** (hidden items are invisible and return 404 to everyone else) · create worker accounts, reset passwords, deactivate (instant sign-out) or delete users · moderate news.
 
+### Jobs: workers, expenses, profit
+- **Every job has at least one worker**, each with a percentage of the profit (set per job; whatever is left under 100% stays with the company). A job marked *open for applications* can be saved without a worker, but cannot start or finish until the admin confirms one. Workers apply from the job page.
+- **Expenses**: the admin records what was bought, the amount, the date, **who paid** (any worker or admin) and optionally a receipt (image/PDF, 4 MB). A worker on the job can add an expense they paid, always under their own name; it stays yellow and is **not counted until the admin confirms it** (then it turns green and the worker can no longer change it).
+- **End of the job**: the admin enters the price. Profit = price − confirmed expenses. Each person is owed *what they paid + their share of the profit − what they already received*. On a loss everyone gets back what they paid and shares are zero. Payments are recorded per person and cannot exceed what is owed.
+- **Workers see only their own amounts**, never the price, the profit, the percentages or other people's expenses and receipts (enforced on the server).
+- **Notifications** (bell) are inside the portal only: worker added to a job, application accepted/declined, worker expense waiting, new application. No phone push, e-mail or SMS.
+- Amounts are stored in whole centimes. A job or user with recorded money cannot be deleted (deactivate the user instead).
+- Code: `src/lib/portal/{jobs,job-money,money,notifications}.ts`; tests: `tests/job-money.test.ts`.
+
 ### Website sign-up & one login for everyone
 `/ar/login` (French `/fr/login`) is the single sign-in page, linked in the site header; `/ar/signup` creates an account.
 
@@ -140,7 +149,7 @@ URL: `https://www.kms-dz.com/ar/portal` (French: `/fr/portal`) — linked discre
 - **File size: 4 MB per file** (Vercel request-body limit). JPG/PNG images are converted to **WebP in the browser at their full original resolution** (only the compression quality is lowered until they fit; pixels are reduced only as an absolute last resort, and the admin is told when that happens). If WebP would not make a small image smaller, the original is kept. PDFs/Office files are never converted. Large multi-page plans should be compressed, or tell me and I will add direct-to-storage uploads (Vercel Blob).
 - Files live in Postgres: Neon's free 0.5 GB is ~100+ typical PDFs. 
 - Login throttling uses the database, so it works across serverless instances.
-- Workers are read-only on jobs/files by design (they post only in *News*). Per-worker job "I started / I finished" updates can be added later.
+- Workers cannot edit jobs or files: on jobs they can only apply and add their own expenses.
 - There is no e-mail / SMS: password resets are done by the admin (Users → Reset).
 
 ---
@@ -160,7 +169,7 @@ No certifications, licences, project references, testimonials, statistics or com
 
 ## 5. Tests & quality
 
-`npm test` runs 80 tests (incl. the worker portal: login/lockout/sessions, per-worker visibility, file authorisation, news permissions, SQL-injection attempts) and, before them, API behaviour with a mocked Google (success, header creation, duplicates, 500/403/auth failures,
+`npm test` runs 99 tests (incl. the worker portal: login/lockout/sessions, per-worker visibility, file authorisation, news permissions, SQL-injection attempts) and, before them, API behaviour with a mocked Google (success, header creation, duplicates, 500/403/auth failures,
 honeypot, too-fast, validation, consent, rate limit, formula injection, file sniffing, contact form), Algerian phone rules, i18n key parity.
 Also verified in a real browser (Chromium): RTL/LTR layouts at phone/desktop widths with no horizontal overflow, step validation messages
 in Arabic, file rejection, failure state on a non-configured server (no confirmation shown), success → confirmation, language switch + cookie.

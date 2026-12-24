@@ -76,7 +76,7 @@ describe("login", () => {
 
 describe("customers are kept out of the portal data", () => {
   it("cannot see jobs or files, download files, or post news", async () => {
-    const jobId = await createJob(admin, { title: "Chantier Touggourt", description: "", location: "", client: "", status: "new", priority: "normal", startDate: "", dueDate: "", audience: "all", userIds: [] });
+    const jobId = await createJob(admin, { title: "Chantier Touggourt", description: "", location: "", client: "", status: "new", priority: "normal", startDate: "", dueDate: "", audience: "all", userIds: [], open: true });
     const fileId = await createFile(admin, { title: "Plan", description: "", category: "plans", jobId: "", audience: "all", userIds: [] }, { name: "plan.pdf", bytes: PDF });
     assert.ok(jobId && fileId);
     assert.equal((await listJobs(customer)).length, 0);

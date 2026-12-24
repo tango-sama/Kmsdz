@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Briefcase, FolderOpen, LayoutDashboard, Newspaper, Users } from "lucide-react";
+import { Bell, Briefcase, FolderOpen, LayoutDashboard, Newspaper, Users } from "lucide-react";
 
-const icons = { dashboard: LayoutDashboard, jobs: Briefcase, files: FolderOpen, news: Newspaper, users: Users };
-export type NavItem = { key: keyof typeof icons; href: string; label: string };
+const icons = { dashboard: LayoutDashboard, jobs: Briefcase, files: FolderOpen, news: Newspaper, users: Users, notifications: Bell };
+export type NavItem = { key: keyof typeof icons; href: string; label: string; count?: number };
+
+const Count = ({ n }: { n?: number }) => (n ? <span className="ltr-isolate min-w-5 rounded-full bg-red-600 px-1.5 text-center text-xs font-bold leading-5 text-white">{n}</span> : null);
 
 export function PortalNav({ items, locale, variant, label }: { items: NavItem[]; locale: string; variant: "side" | "bottom"; label: string }) {
   const pathname = usePathname() || "";
@@ -20,6 +22,7 @@ export function PortalNav({ items, locale, variant, label }: { items: NavItem[];
             <Link key={it.key} href={it.href} aria-current={active(it.href) ? "page" : undefined} className={`flex items-center gap-3 rounded-xl px-4 py-3 font-bold transition ${active(it.href) ? "bg-brand text-white shadow-glow" : "text-white/75 hover:bg-white/10 hover:text-white"}`}>
               <Icon className="h-5 w-5" aria-hidden />
               {it.label}
+              <Count n={it.count} />
             </Link>
           );
         })}

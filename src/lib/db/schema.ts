@@ -85,4 +85,65 @@ export const SCHEMA_STATEMENTS: string[] = [
     created_at timestamptz not null default now()
   )`,
   `create index if not exists comments_post_idx on comments(post_id, created_at)`,
+  // Job workers, expenses, payments, applications and notifications. One guarded block: all or nothing, a no-op once applied.
+  // Money is stored in whole centimes. "restrict" keeps payment history: a user or job with money cannot be deleted.
+  `do $$ begin
+    if to_regclass('notifications') is null then
+      alter table jobs add column if not exists price_centimes bigint check (price_centimes > 0);
+      alter table jobs add column if not exists open boolean not null default false;
+      create table job_workers (
+        job_id uuid not null references jobs(id) on delete cascade,
+        user_id uuid not null references users(id) on delete cascade,
+        share_bp integer not null check (share_bp between 1 and 10000),
+        primary key (job_id, user_id)
+      );
+      create index job_workers_user_idx on job_workers(user_id);
+      create table job_applications (
+        job_id uuid not null references jobs(id) on delete cascade,
+        user_id uuid not null references users(id) on delete cascade,
+        created_at timestamptz not null default now(),
+        primary key (job_id, user_id)
+      );
+      create table job_expenses (
+        id uuid primary key default gen_random_uuid(),
+        job_id uuid not null references jobs(id) on delete restrict,
+        what text not null,
+        amount bigint not null check (amount > 0),
+        spent_on date not null,
+        paid_by uuid not null references users(id) on delete restrict,
+        confirmed boolean not null default false,
+        created_by uuid references users(id) on delete set null,
+        created_at timestamptz not null default now()
+      );
+      create index job_expenses_job_idx on job_expenses(job_id);
+      create index job_expenses_payer_idx on job_expenses(paid_by);
+      create table job_receipts (
+        expense_id uuid primary key references job_expenses(id) on delete cascade,
+        filename text not null,
+        mime text not null,
+        data bytea not null
+      );
+      create table job_payments (
+        id uuid primary key default gen_random_uuid(),
+        job_id uuid not null references jobs(id) on delete restrict,
+        user_id uuid not null references users(id) on delete restrict,
+        amount bigint not null check (amount > 0),
+        paid_on date not null,
+        created_by uuid references users(id) on delete set null,
+        created_at timestamptz not null default now()
+      );
+      create index job_payments_job_idx on job_payments(job_id);
+      create table notifications (
+        id uuid primary key default gen_random_uuid(),
+        user_id uuid not null references users(id) on delete cascade,
+        kind text not null check (kind in ('job_added','app_accepted','app_declined','application','expense')),
+        job_id uuid not null references jobs(id) on delete cascade,
+        actor_id uuid references users(id) on delete cascade,
+        expense_id uuid references job_expenses(id) on delete cascade,
+        read boolean not null default false,
+        created_at timestamptz not null default now()
+      );
+      create index notifications_user_idx on notifications(user_id, created_at desc);
+    end if;
+  end $$`,
 ];

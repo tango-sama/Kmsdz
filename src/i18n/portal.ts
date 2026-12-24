@@ -16,6 +16,11 @@ export function fmtDate(d: Date | string | null, locale: Locale, withTime = fals
   }).format(date);
 }
 
+/** Today (or `back` days ago) in Algeria, as YYYY-MM-DD. */
+export function algeriaDay(back = 0): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Algiers", year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.now() - back * 86_400_000);
+}
+
 export function fmtSize(bytes: number): string {
   return bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }

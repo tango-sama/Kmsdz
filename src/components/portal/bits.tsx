@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import type { PortalDict } from "@/i18n/portal";
+import { fmtAmount } from "@/lib/portal/money";
 import type { JobPriority, JobStatus } from "@/lib/portal/types";
 
 const statusColor: Record<JobStatus, string> = {
@@ -33,4 +35,8 @@ export function PageTitle({ title, lead, actions }: { title: string; lead?: stri
 
 export const Empty = ({ children }: { children: ReactNode }) => (
   <p className="rounded-2xl border-2 border-dashed border-ink/15 bg-white p-8 text-center text-ink-500">{children}</p>
+);
+
+export const Money = ({ v, t }: { v: number; t: PortalDict }) => (
+  <bdi className="whitespace-nowrap"><span className="ltr-isolate">{fmtAmount(v)}</span> {t.currency}</bdi>
 );

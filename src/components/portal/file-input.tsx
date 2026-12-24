@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FILE_TYPES, extOf } from "@/lib/portal/filetypes";
 import { CONVERTIBLE, convertToWebp } from "@/lib/portal/image-convert";
 import { fmtSize } from "@/i18n/portal";
@@ -14,12 +14,20 @@ const TARGET_BYTES = 3_900_000;
  * File picker that (1) converts JPG/PNG images to WebP in the browser at FULL resolution,
  * lowering only the encoding quality until the file fits, and (2) validates size/type before uploading.
  */
-export function FileInput({ name = "file", id = "file", accept }: { name?: string; id?: string; accept: string }) {
+export function FileInput({ name = "file", id = "file", accept, required = true }: { name?: string; id?: string; accept: string; required?: boolean }) {
   const { t } = usePortal();
   const ref = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // the form was sent and emptied: drop the message about the previous file
+  useEffect(() => {
+    const form = ref.current?.form;
+    const clear = () => { setError(""); setInfo(""); ref.current?.setCustomValidity(""); };
+    form?.addEventListener("reset", clear);
+    return () => form?.removeEventListener("reset", clear);
+  }, []);
 
   const fail = (el: HTMLInputElement, msg: string) => {
     el.setCustomValidity(msg);
@@ -70,7 +78,7 @@ export function FileInput({ name = "file", id = "file", accept }: { name?: strin
         id={id}
         name={name}
         type="file"
-        required
+        required={required}
         accept={accept}
         className="field !p-2.5"
         aria-invalid={error ? true : undefined}
