@@ -3,31 +3,32 @@ import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { checkFile } from "./filetypes";
 import { computeAccount, type Account, type AccountInput } from "./money";
-import { assertAdmin, assertStaff, isUuid, PortalError, type Actor } from "./types";
+import { assertAdmin, assertStaff, EXPENSE_TYPES, isUuid, PortalError, type Actor, type ExpenseType } from "./types";
 
 /**
  * Expenses, payments and the final account of a job.
  * Price, profit and other people's amounts are returned to admins only; workers go through getMyMoney.
  */
 export type Expense = {
-  id: string; what: string; amount: number; date: string; paidBy: string; paidByName: string; confirmed: boolean; hasReceipt: boolean;
+  id: string; type: ExpenseType | ""; what: string; amount: number; date: string; paidBy: string; paidByName: string; confirmed: boolean; hasReceipt: boolean;
 };
 export type Payment = { id: string; userId: string; name: string; amount: number; date: string };
 export type Upload = { name: string; bytes: Uint8Array };
 
 const validDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
 const expenseSchema = z.object({
-  what: z.string().trim().min(2).max(120),
+  type: z.enum(EXPENSE_TYPES).or(z.literal("")).default(""),
+  what: z.string().trim().max(500),
   amount: z.number().int().positive().nullable(),
   date: z.string().refine(validDate),
   paidBy: z.string().default(""),
 });
 export type ExpenseInput = z.input<typeof expenseSchema>;
 
-const EXPENSE_COLS = `e.id, e.what, e.amount::text as amount, e.spent_on::text as spent_on, e.paid_by, u.full_name, e.confirmed,
+const EXPENSE_COLS = `e.id, e.type, e.what, e.amount::text as amount, e.spent_on::text as spent_on, e.paid_by, u.full_name, e.confirmed,
   exists (select 1 from job_receipts r where r.expense_id = e.id) as has_receipt`;
 const mapExpense = (r: any): Expense => ({
-  id: r.id, what: r.what, amount: Number(r.amount), date: r.spent_on, paidBy: r.paid_by, paidByName: r.full_name, confirmed: r.confirmed, hasReceipt: r.has_receipt,
+  id: r.id, type: r.type, what: r.what, amount: Number(r.amount), date: r.spent_on, paidBy: r.paid_by, paidByName: r.full_name, confirmed: r.confirmed, hasReceipt: r.has_receipt,
 });
 
 /** Internal: the accounts of several jobs at once. Never return this to a worker as is. */
@@ -107,6 +108,7 @@ export async function getJobTotals(actor: Actor, jobIds: string[]): Promise<Map<
 function parseExpense(input: ExpenseInput) {
   const p = expenseSchema.safeParse(input);
   if (!p.success) throw new PortalError("VALIDATION");
+  if (p.data.what.length < 2) throw new PortalError("EXPENSE_TEXT"); // the type alone does not say what was bought
   if (p.data.amount === null) throw new PortalError("AMOUNT");
   return { ...p.data, amount: p.data.amount };
 }
@@ -142,8 +144,8 @@ export async function addExpense(actor: Actor, jobId: string, input: ExpenseInpu
   const db = await getDb();
   const rows = await db.query<{ id: string }>(
     `with e as (
-       insert into job_expenses (job_id, what, amount, spent_on, paid_by, confirmed, created_by)
-       select j.id, $2::text, $3::bigint, $4::date, $5::uuid, $6::boolean, $7::uuid from jobs j
+       insert into job_expenses (job_id, what, amount, spent_on, paid_by, confirmed, created_by, type)
+       select j.id, $2::text, $3::bigint, $4::date, $5::uuid, $6::boolean, $7::uuid, $11::text from jobs j
         where j.id = $1 and ($6::boolean or exists (select 1 from job_workers w where w.job_id = j.id and w.user_id = $7::uuid))
        returning id, job_id
      ), r as (
@@ -152,7 +154,7 @@ export async function addExpense(actor: Actor, jobId: string, input: ExpenseInpu
        insert into notifications (user_id, kind, job_id, actor_id, expense_id)
        select u.id, 'expense', e.job_id, $7::uuid, e.id from e, users u where not $6::boolean and u.role = 'admin' and u.active
      ) select id from e`,
-    [jobId, d.what, d.amount, d.date, paidBy, admin, actor.id, receipt?.name ?? null, receipt?.mime ?? null, receipt?.b64 ?? null],
+    [jobId, d.what, d.amount, d.date, paidBy, admin, actor.id, receipt?.name ?? null, receipt?.mime ?? null, receipt?.b64 ?? null, d.type],
   );
   if (!rows[0]) throw new PortalError(admin ? "NOT_FOUND" : "FORBIDDEN");
   return rows[0].id;
@@ -176,7 +178,7 @@ export async function updateExpense(actor: Actor, id: string, input: ExpenseInpu
   }
   const rows = await db.query(
     `with e as (
-       update job_expenses e set what = $3, amount = $4::bigint, spent_on = $5::date, paid_by = $6::uuid
+       update job_expenses e set what = $3, amount = $4::bigint, spent_on = $5::date, paid_by = $6::uuid, type = $11::text
         where e.id = $1 and $2::uuid is not null and ${editable(actor)} returning e.id
      ), r as (
        insert into job_receipts (expense_id, filename, mime, data) select e.id, $7::text, $8::text, decode($9::text, 'base64') from e where $7::text is not null
@@ -184,7 +186,7 @@ export async function updateExpense(actor: Actor, id: string, input: ExpenseInpu
      ), x as (
        delete from job_receipts where $10::boolean and $7::text is null and expense_id in (select id from e)
      ) select id from e`,
-    [id, actor.id, d.what, d.amount, d.date, paidBy, receipt?.name ?? null, receipt?.mime ?? null, receipt?.b64 ?? null, !!opts.removeReceipt],
+    [id, actor.id, d.what, d.amount, d.date, paidBy, receipt?.name ?? null, receipt?.mime ?? null, receipt?.b64 ?? null, !!opts.removeReceipt, d.type],
   );
   if (!rows[0]) throw new PortalError("STALE");
 }

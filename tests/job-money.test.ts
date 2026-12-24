@@ -162,6 +162,13 @@ describe("expenses, profit and payments", () => {
     await rejects(() => deleteExpense(karim, waiting), "STALE");
     await deleteExpense(admin, waiting);
   });
+  it("needs written text from admins and workers; a type alone is not enough", async () => {
+    for (const what of ["", "   ", "\n"]) {
+      await rejects(() => addExpense(admin, id, { type: "materials", what, amount: 100, date, paidBy: admin.id }), "EXPENSE_TEXT");
+      await rejects(() => addExpense(karim, id, { type: "materials", what, amount: 100, date }), "EXPENSE_TEXT");
+    }
+    await rejects(() => addExpense(admin, id, { type: "bogus" as never, what: "Fer", amount: 100, date, paidBy: admin.id }), "VALIDATION");
+  });
   it("validates expenses and the payer", async () => {
     await rejects(() => addExpense(admin, id, { what: "Fer", amount: 100, date, paidBy: "" }), "PAYER");
     await rejects(() => addExpense(admin, id, { what: "Fer", amount: 100, date, paidBy: customer.id }), "PAYER");
@@ -223,12 +230,22 @@ describe("upgrading the live database", () => {
   it("adds the new tables to an existing one and keeps its jobs; running it again changes nothing", async () => {
     const { PGlite } = await import("@electric-sql/pglite");
     const pg = new PGlite();
-    const before = SCHEMA_STATEMENTS.slice(0, -1);
+    const before = SCHEMA_STATEMENTS.slice(0, SCHEMA_STATEMENTS.findIndex((q) => q.includes("create table job_workers")));
     for (const q of before) await pg.query(q);
     await pg.query("insert into jobs (title, status) values ('Ancien chantier', 'in_progress')");
     for (let i = 0; i < 2; i++) for (const q of SCHEMA_STATEMENTS) await pg.query(q);
     const r = await pg.query<{ title: string; open: boolean; price_centimes: null }>("select title, open, price_centimes from jobs");
     assert.deepEqual(r.rows, [{ title: "Ancien chantier", open: false, price_centimes: null }]);
     assert.ok(await getDb());
+  });
+  it("an expense saved before types existed keeps its text and can still be edited", async () => {
+    const db = await getDb();
+    const job = await newJob("Avant les types");
+    const [e] = await db.query("insert into job_expenses (job_id, what, amount, spent_on, paid_by, confirmed) values ($1, 'Transport', 500, $2, $3, true) returning id", [job, date, ahmed.id]);
+    const [old] = (await getJobMoney(admin, job)).expenses;
+    assert.deepEqual([old.type, old.what], ["", "Transport"]);
+    await updateExpense(admin, e.id, { type: "transport", what: "Camion de sable", amount: 500, date, paidBy: ahmed.id });
+    const [now] = (await getJobMoney(admin, job)).expenses;
+    assert.deepEqual([now.type, now.what], ["transport", "Camion de sable"]);
   });
 });

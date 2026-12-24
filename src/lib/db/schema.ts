@@ -146,4 +146,10 @@ export const SCHEMA_STATEMENTS: string[] = [
       create index notifications_user_idx on notifications(user_id, created_at desc);
     end if;
   end $$`,
+  // what kind of expense it is, apart from the text that says what was bought
+  `do $$ begin
+    if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'job_expenses' and column_name = 'type') then
+      alter table job_expenses add column if not exists type text not null default '';
+    end if;
+  end $$`,
 ];

@@ -226,7 +226,7 @@ export async function withdrawAction(_: ActionState, fd: FormData): Promise<Acti
 
 /* ---------------- job money ---------------- */
 
-const expenseInput = (fd: FormData): money.ExpenseInput => ({ what: str(fd, "what"), amount: parseAmount(str(fd, "amount")), date: str(fd, "date"), paidBy: str(fd, "paidBy") });
+const expenseInput = (fd: FormData): money.ExpenseInput => ({ type: str(fd, "type") as money.ExpenseInput["type"], what: str(fd, "what"), amount: parseAmount(str(fd, "amount")), date: str(fd, "date"), paidBy: str(fd, "paidBy") });
 
 async function receiptOf(fd: FormData): Promise<money.Upload | null> {
   const f = fd.get("receipt");

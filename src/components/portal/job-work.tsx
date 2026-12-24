@@ -102,9 +102,9 @@ function ExpenseList({ t, locale, jobId, expenses, payers }: { t: PortalDict; lo
     <ul className="mt-4 space-y-3">
       {expenses.map((e) => (
         <li key={e.id} className={`rounded-2xl p-4 ${e.confirmed ? "border border-green-300 bg-green-50" : "border-2 border-dashed border-amber-400 bg-amber-50"}`}>
-          <div className="flex items-baseline justify-between gap-3"><h3 className="min-w-0 break-words font-extrabold">{e.what}</h3><b className="text-lg"><Money v={e.amount} t={t} /></b></div>
+          <div className="flex items-baseline justify-between gap-3"><h3 dir="auto" className="min-w-0 whitespace-pre-line break-words font-extrabold">{e.what}</h3><b className="text-lg"><Money v={e.amount} t={t} /></b></div>
           <p className={`text-sm font-bold ${e.confirmed ? "text-green-800" : "text-amber-900"}`}>{e.confirmed ? w.counted : w.waiting}</p>
-          <p className="text-sm text-ink-600">{payers && <>{w.paidBy}: <b className="text-ink">{e.paidByName}</b> · </>}{fmtDate(e.date, locale)}{!e.hasReceipt && ` · ${w.noReceipt}`}</p>
+          <p className="text-sm text-ink-600">{e.type && `${w.types[e.type]} · `}{payers && <>{w.paidBy}: <b className="text-ink">{e.paidByName}</b> · </>}{fmtDate(e.date, locale)}{!e.hasReceipt && ` · ${w.noReceipt}`}</p>
           <div className="mt-3 flex flex-wrap items-start gap-2">
             {payers && !e.confirmed && (
               <ActionForm action={confirmExpensesAction} submitLabel={w.confirm} submitClassName={green} inline>

@@ -1,5 +1,6 @@
 import type { Expense } from "@/lib/portal/job-money";
 import { plainAmount } from "@/lib/portal/money";
+import { EXPENSE_TYPES } from "@/lib/portal/types";
 import { algeriaDay, type PortalDict } from "@/i18n/portal";
 import { FileInput } from "./file-input";
 import { AmountSteps, QuickPick } from "./quick-pick";
@@ -11,9 +12,12 @@ export function ExpenseFields({ t, expense, payers }: { t: PortalDict; expense?:
   const names = payers && expense && !payers.some((p) => p.id === expense.paidBy) ? [...payers, { id: expense.paidBy, fullName: expense.paidByName }] : payers;
   return (
     <div className="space-y-4">
+      <fieldset><legend className="label">{w.type}</legend>
+        <div className="flex flex-wrap gap-2">
+          {([...EXPENSE_TYPES, ""] as const).map((x) => <label key={x} className="chip"><input type="radio" name="type" value={x} defaultChecked={(expense?.type ?? "") === x} className="sr-only" />{x ? w.types[x] : w.otherType}</label>)}
+        </div></fieldset>
       <div><label className="label" htmlFor={`what-${k}`}>{w.what}</label>
-        <input id={`what-${k}`} name="what" required minLength={2} maxLength={120} defaultValue={expense?.what} className="field" />
-        <QuickPick target={`what-${k}`} options={w.types.map((x) => ({ value: x, label: x }))} /></div>
+        <textarea id={`what-${k}`} name="what" required minLength={2} maxLength={500} rows={2} placeholder={w.whatHint} defaultValue={expense?.what} className="field resize-y" /></div>
       <div><label className="label" htmlFor={`amount-${k}`}>{w.amount}</label>
         <input id={`amount-${k}`} name="amount" required inputMode="decimal" dir="ltr" maxLength={16} defaultValue={expense && plainAmount(expense.amount)} className="field text-start" />
         <AmountSteps target={`amount-${k}`} clear={w.clear} /></div>
