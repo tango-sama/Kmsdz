@@ -15,7 +15,7 @@ const rejects = (fn: () => Promise<unknown>, code: string) => assert.rejects(fn,
 const DA = 100;
 const date = "2026-12-20";
 const PDF = { name: "bon.pdf", bytes: new TextEncoder().encode("%PDF-1.4 bon d'achat") };
-let admin: Actor, ahmed: Actor, karim: Actor, youcef: Actor, customer: Actor;
+let admin: Actor, ahmed: Actor, karim: Actor, youcef: Actor, customer: Actor, cashier: Actor;
 const row = async (jobId: string, who: Actor) => (await getJobMoney(admin, jobId)).account.rows.find((r) => r.id === who.id);
 const newJob = (title: string, extra = {}) => createJob(admin, { title, workers: [{ id: ahmed.id, share: 6000 }, { id: karim.id, share: 4000 }], ...extra });
 
@@ -29,6 +29,7 @@ before(async () => {
     return { id: u.id, role: "worker", username, fullName: username, mustChangePassword: false };
   };
   [ahmed, karim, youcef] = [await make("ahmed"), await make("karim"), await make("youcef")];
+  cashier = await make("caissier"); // receives the customers' money, so the other balances stay easy to read
   customer = (await registerCustomer({ fullName: "Client", email: "c@example.com", password: "Str0ngPass!x", confirm: "Str0ngPass!x" })).actor;
 });
 
@@ -59,7 +60,7 @@ describe("workers on a job", () => {
     await rejects(() => createJob(admin, { title: "Client ouvrier", workers: [{ id: customer.id, share: 100 }] }), "VALIDATION");
     const id = await createJob(admin, { title: "Poste ouvert", open: true });
     await rejects(() => setJobStatus(admin, id, "in_progress"), "NO_WORKER_START");
-    await rejects(() => finishJob(admin, id, 100), "NO_WORKER_START");
+    await rejects(() => finishJob(admin, id, 100, cashier.id), "NO_WORKER_START");
     await deleteJob(admin, id);
   });
   it("notifies only newly added workers, and an assigned worker sees a hidden job", async () => {
@@ -119,7 +120,7 @@ describe("applications", () => {
     await rejects(() => applyForJob(customer, id), "FORBIDDEN");
     const hidden = await createJob(admin, { title: "Caché", open: true, audience: "selected" });
     await rejects(() => applyForJob(youcef, hidden), "NOT_FOUND");
-    await finishJob(admin, id, 1000 * DA);
+    await finishJob(admin, id, 1000 * DA, cashier.id);
     await rejects(() => applyForJob(youcef, id), "NOT_OPEN");
     await deleteJob(admin, hidden);
     await deleteJob(admin, id);
@@ -133,7 +134,7 @@ describe("expenses, profit and payments", () => {
     await addExpense(admin, id, { what: "Ciment", amount: 30000 * DA, date, paidBy: ahmed.id }, PDF);
     await addExpense(admin, id, { what: "Transport", amount: 20000 * DA, date, paidBy: karim.id });
     assert.equal((await row(id, ahmed))!.owed, 30000 * DA, "before the price: what they paid");
-    await finishJob(admin, id, 200000 * DA);
+    await finishJob(admin, id, 200000 * DA, cashier.id);
     assert.equal((await getJob(admin, id))!.status, "done");
     assert.equal((await row(id, ahmed))!.owed, 120000 * DA);
     assert.equal((await row(id, karim))!.owed, 80000 * DA);
@@ -207,7 +208,7 @@ describe("expenses, profit and payments", () => {
     await rejects(() => getJobMoney(ahmed, id), "FORBIDDEN");
     await rejects(() => getJobTotals(ahmed, [id]), "FORBIDDEN");
     await rejects(() => getJobShares(ahmed, id), "FORBIDDEN");
-    assert.deepEqual((await getMyMoney(ahmed, [id])).get(id), { paid: 30000 * DA, received: 120000 * DA, owed: 0 });
+    assert.deepEqual((await getMyMoney(ahmed, [id])).get(id), { paid: 30000 * DA, received: 120000 * DA, collected: 0, owed: 0 });
     assert.deepEqual((await getMyExpenses(ahmed, id)).map((e) => e.what), ["Ciment"]);
     assert.equal((await getMyMoney(youcef, [id])).size, 0);
     const seen = JSON.stringify([await getJob(ahmed, id), await listJobs(ahmed)]);
@@ -238,12 +239,12 @@ describe("labour paid to a worker of the job", () => {
     await addExpense(admin, id, { type: "materials", what: "Carreaux", amount: 50000 * DA, date, paidBy: karim.id });
     await addExpense(admin, id, labour({ paidBy: admin.id, receivedBy: ahmed.id }));
     assert.equal((await row(id, ahmed))!.owed, -20000 * DA, "an advance before the price is known");
-    await finishJob(admin, id, 200000 * DA);
+    await finishJob(admin, id, 200000 * DA, cashier.id);
     const { account } = await getJobMoney(admin, id);
     assert.deepEqual([account.cost, account.profit], [50000 * DA, 150000 * DA]);
     assert.deepEqual([(await row(id, ahmed))!.owed, (await row(id, karim))!.owed, (await row(id, admin))!.owed], [70000, 110000, 20000].map((n) => n * DA));
-    assert.equal(account.rows.reduce((n, r) => n + r.owed, 0) + account.company, 200000 * DA, "every dinar is accounted for once");
-    assert.deepEqual((await getMyMoney(ahmed, [id])).get(id), { paid: 0, received: 20000 * DA, owed: 70000 * DA });
+    assert.equal(account.rows.reduce((n, r) => n + r.owed, 0) + account.company, 0, "every dinar is accounted for once");
+    assert.deepEqual((await getMyMoney(ahmed, [id])).get(id), { paid: 0, received: 20000 * DA, collected: 0, owed: 70000 * DA });
     assert.deepEqual((await getMyLabour(ahmed, id)).map((x) => x.amount), [20000 * DA]);
     assert.equal((await getMyLabour(karim, id)).length, 0);
     await rejects(() => addPayment(admin, id, ahmed.id, 70001 * DA, date, admin.id), "OVERPAY");
@@ -286,7 +287,7 @@ describe("balances", () => {
     assert.equal((await of(x)).balance, -700, "waiting");
     const e = (await getMyExpenses(x, b))[0];
     await confirmExpenses(admin, b, [{ id: e.id, amount: 300 }]);
-    await finishJob(admin, b, 2300);
+    await finishJob(admin, b, 2300, cashier.id);
     assert.deepEqual([(await of(x)).balance, (await of(y)).balance], [600, 1000]);
     await addPayment(admin, b, y.id, 400, date, admin.id);
     assert.equal((await of(y)).balance, 600);
@@ -294,26 +295,52 @@ describe("balances", () => {
   });
   it("a payment names who gave the money and adds it to their balance; profit is unchanged", async () => {
     const job = await newJob("Versement");
-    await finishJob(admin, job, 1000);
+    await finishJob(admin, job, 1000, cashier.id);
     for (const from of ["", customer.id, ahmed.id]) await rejects(() => addPayment(admin, job, ahmed.id, 600, date, from), "PAYER");
     await addPayment(admin, job, ahmed.id, 600, date, youcef.id);
     const { account, payments } = await getJobMoney(admin, job);
     assert.deepEqual([account.cost, account.profit, payments[0].fromName], [0, 1000, "youcef"]);
     assert.deepEqual([(await row(job, ahmed))!.owed, (await row(job, youcef))!.owed], [0, 600]);
-    assert.equal(account.rows.reduce((n, r) => n + r.owed, 0) + account.company, 1000);
+    assert.equal(account.rows.reduce((n, r) => n + r.owed, 0) + account.company, 0);
     assert.ok(await getJob(youcef, job));
-    assert.deepEqual((await getMyMoney(youcef, [job])).get(job), { paid: 600, received: 0, owed: 600 });
+    assert.deepEqual((await getMyMoney(youcef, [job])).get(job), { paid: 600, received: 0, collected: 0, owed: 600 });
     await deletePayment(admin, payments[0].id);
     assert.equal(await row(job, youcef), undefined);
   });
   it("payments recorded before names were asked still count, as company money", async () => {
     const db = await getDb();
     const job = await newJob("Ancien versement");
-    await finishJob(admin, job, 1000);
+    await finishJob(admin, job, 1000, cashier.id);
     await db.query("insert into job_payments (job_id, user_id, amount, paid_on, created_by) values ($1, $2, 200, $3, $4)", [job, ahmed.id, date, admin.id]);
     assert.equal((await row(job, ahmed))!.owed, 400);
     assert.equal(await row(job, admin), undefined);
     assert.equal((await getJobMoney(admin, job)).payments[0].fromName, null);
+  });
+  it("whoever received the customer's money holds it, and paying the workers brings them back", async () => {
+    const job = await newJob("Encaissement", { audience: "selected", workers: [{ id: ahmed.id, share: 6000 }, { id: karim.id, share: 3000 }] });
+    for (const to of ["", customer.id]) await rejects(() => finishJob(admin, job, 1000, to), "PAYER");
+    assert.equal((await getJobMoney(admin, job)).account.price, null, "nothing saved without a name");
+    await finishJob(admin, job, 1000, admin.id);
+    assert.equal((await row(job, admin))!.owed, -1000);
+    await addPayment(admin, job, ahmed.id, 600, date, admin.id);
+    await addPayment(admin, job, karim.id, 300, date, admin.id);
+    const { account } = await getJobMoney(admin, job);
+    assert.deepEqual([account.profit, account.company, account.collector?.id], [1000, 100, admin.id]);
+    assert.equal((await row(job, admin))!.owed, -100, "only the company's share is left with them");
+    await finishJob(admin, job, 1000, youcef.id);
+    assert.deepEqual([(await row(job, admin))!.owed, (await row(job, youcef))!.owed], [900, -1000], "corrected to someone else");
+    assert.ok(await getJob(youcef, job));
+    assert.deepEqual((await getMyMoney(youcef, [job])).get(job), { paid: 0, received: 0, collected: 1000, owed: -1000 });
+    await rejects(() => deleteUser(admin, youcef.id), "HAS_MONEY");
+  });
+  it("a price entered before this was asked stays with the company until a name is chosen", async () => {
+    const db = await getDb();
+    const job = await newJob("Ancien prix");
+    await db.query("update jobs set price_centimes = 1000, status = 'done' where id = $1", [job]);
+    const { account } = await getJobMoney(admin, job);
+    assert.deepEqual([account.collector, account.rows.map((r) => r.owed)], [null, [600, 400]]);
+    await finishJob(admin, job, 1000, admin.id);
+    assert.equal((await row(job, admin))!.owed, -1000);
   });
   it("a worker gets their own balance only; customers none", async () => {
     const mine = await getBalances(karim);

@@ -45,7 +45,7 @@ export function visibleSql(actor: Actor, kind: "job" | "file", alias: string, pa
   if (actor.role === "admin") return { sql: "true", params: [] };
   if (actor.role === "customer") return { sql: "false", params: [] };
   const own = kind === "job"
-    ? ` or exists (select 1 from job_workers w where w.job_id = ${alias}.id and w.user_id = $${paramIndex}) or exists (select 1 from job_expenses e where e.job_id = ${alias}.id and (e.paid_by = $${paramIndex} or (e.confirmed and e.received_by = $${paramIndex}))) or exists (select 1 from job_payments p where p.job_id = ${alias}.id and (p.user_id = $${paramIndex} or p.paid_from = $${paramIndex}))`
+    ? ` or exists (select 1 from job_workers w where w.job_id = ${alias}.id and w.user_id = $${paramIndex}) or exists (select 1 from job_expenses e where e.job_id = ${alias}.id and (e.paid_by = $${paramIndex} or (e.confirmed and e.received_by = $${paramIndex}))) or exists (select 1 from job_payments p where p.job_id = ${alias}.id and (p.user_id = $${paramIndex} or p.paid_from = $${paramIndex})) or ${alias}.price_to = $${paramIndex}`
     : "";
   return {
     sql: `(${alias}.audience = 'all' or exists (select 1 from grants g where g.kind = '${kind}' and g.item_id = ${alias}.id and g.user_id = $${paramIndex})${own})`,

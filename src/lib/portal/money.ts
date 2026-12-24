@@ -34,9 +34,11 @@ export type AccountInput = {
   advances?: { id: string; name: string; amount: number }[];
   /** payments handed over by this person: owed back to them, and not a job cost */
   gave?: { id: string; name: string; amount: number }[];
+  /** who received the customer's money; without a name the company holds it */
+  collector?: { id: string; name: string } | null;
 };
-export type AccountRow = { id: string; name: string; share: number | null; paid: number; profit: number; received: number; advance: number; gave: number; owed: number };
-export type Account = { price: number | null; cost: number; profit: number | null; rows: AccountRow[]; company: number };
+export type AccountRow = { id: string; name: string; share: number | null; paid: number; profit: number; received: number; advance: number; gave: number; collected: number; owed: number };
+export type Account = { price: number | null; cost: number; profit: number | null; rows: AccountRow[]; company: number; collector: { id: string; name: string } | null };
 
 /**
  * Everyone first gets back what they paid, then their percentage of the profit, minus what they already received.
@@ -46,18 +48,20 @@ export type Account = { price: number | null; cost: number; profit: number | nul
 export function computeAccount(a: AccountInput): Account {
   const advances = a.advances ?? [];
   const given = a.gave ?? [];
+  const collector = a.collector ?? null;
   const cost = a.paid.reduce((n, p) => n + p.amount, 0) - advances.reduce((n, p) => n + p.amount, 0);
   const profit = a.price === null ? null : a.price - cost;
   const pool = Math.max(0, profit ?? 0);
-  const names = new Map([...a.workers, ...a.paid, ...a.received, ...advances, ...given].map((p) => [p.id, p.name]));
+  const names = new Map([...a.workers, ...a.paid, ...a.received, ...advances, ...given, ...(collector ? [collector] : [])].map((p) => [p.id, p.name]));
   const rows = [...names].map(([id, name]) => {
     const share = a.workers.find((w) => w.id === id)?.share ?? null;
     const paid = a.paid.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
     const received = a.received.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
     const advance = advances.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
     const gave = given.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
+    const collected = collector?.id === id ? (a.price ?? 0) : 0;
     const part = Math.floor((pool * (share ?? 0)) / 10000);
-    return { id, name, share, paid, profit: part, received, advance, gave, owed: paid + gave + part - received - advance };
+    return { id, name, share, paid, profit: part, received, advance, gave, collected, owed: paid + gave + part - received - advance - collected };
   });
-  return { price: a.price, cost, profit, rows, company: pool - rows.reduce((n, r) => n + r.profit, 0) };
+  return { price: a.price, cost, profit, rows, company: pool - rows.reduce((n, r) => n + r.profit, 0), collector };
 }

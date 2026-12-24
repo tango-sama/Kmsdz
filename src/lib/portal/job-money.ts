@@ -36,7 +36,7 @@ const mapExpense = (r: any): Expense => ({
 async function loadAccounts(jobIds: string[]): Promise<Map<string, Account>> {
   const db = await getDb();
   const [jobs, workers, paid, received, advances, gave] = await Promise.all([
-    db.query("select id, price_centimes::text as price from jobs where id = any($1::uuid[])", [jobIds]),
+    db.query("select j.id, j.price_centimes::text as price, c.id as collector_id, c.full_name as collector from jobs j left join users c on c.id = j.price_to where j.id = any($1::uuid[])", [jobIds]),
     db.query("select w.job_id, u.id, u.full_name, w.share_bp from job_workers w join users u on u.id = w.user_id where w.job_id = any($1::uuid[]) order by u.full_name", [jobIds]),
     db.query("select e.job_id, u.id, u.full_name, sum(e.amount)::text as amount from job_expenses e join users u on u.id = e.paid_by where e.confirmed and e.job_id = any($1::uuid[]) group by e.job_id, u.id order by u.full_name", [jobIds]),
     db.query("select p.job_id, u.id, u.full_name, sum(p.amount)::text as amount from job_payments p join users u on u.id = p.user_id where p.job_id = any($1::uuid[]) group by p.job_id, u.id order by u.full_name", [jobIds]),
@@ -45,7 +45,7 @@ async function loadAccounts(jobIds: string[]): Promise<Map<string, Account>> {
   ]);
   const of = (rows: any[], jobId: string) => rows.filter((r) => r.job_id === jobId).map((r) => ({ id: r.id, name: r.full_name, amount: Number(r.amount), share: r.share_bp }));
   return new Map(jobs.map((j) => {
-    const input: AccountInput = { price: j.price === null ? null : Number(j.price), workers: of(workers, j.id), paid: of(paid, j.id), received: of(received, j.id), advances: of(advances, j.id), gave: of(gave, j.id) };
+    const input: AccountInput = { price: j.price === null ? null : Number(j.price), workers: of(workers, j.id), paid: of(paid, j.id), received: of(received, j.id), advances: of(advances, j.id), gave: of(gave, j.id), collector: j.collector_id ? { id: j.collector_id, name: j.collector } : null };
     return [j.id, computeAccount(input)];
   }));
 }
@@ -69,7 +69,7 @@ export async function getJobMoney(actor: Actor, jobId: string): Promise<{ accoun
 }
 
 /** What a worker may know: what they paid (expenses and payments handed over), what they received (labour included) and what they are still owed. */
-export type MyMoney = { paid: number; received: number; owed: number };
+export type MyMoney = { paid: number; received: number; collected: number; owed: number };
 
 export async function getMyExpenses(actor: Actor, jobId: string): Promise<Expense[]> {
   if (!isUuid(jobId)) return [];
@@ -90,7 +90,7 @@ export async function getMyMoney(actor: Actor, jobIds: string[]): Promise<Map<st
   const mine = new Map<string, MyMoney>();
   for (const [jobId, account] of await loadAccounts(jobIds)) {
     const r = account.rows.find((x) => x.id === actor.id);
-    if (r) mine.set(jobId, { paid: r.paid + r.gave, received: r.received + r.advance, owed: r.owed });
+    if (r) mine.set(jobId, { paid: r.paid + r.gave, received: r.received + r.advance, collected: r.collected, owed: r.owed });
   }
   return mine;
 }
@@ -116,7 +116,7 @@ export async function getBalances(actor: Actor): Promise<PersonBalance[]> {
     .map((p) => {
       const mine = jobs.flatMap((j) => {
         const r = accounts.get(j.id)?.rows.find((x) => x.id === p.id);
-        return r && (r.owed || r.paid || r.received || r.advance || r.gave) ? [{ id: j.id, title: j.title, status: j.status, owed: r.owed }] : [];
+        return r && (r.owed || r.paid || r.received || r.advance || r.gave || r.collected) ? [{ id: j.id, title: j.title, status: j.status, owed: r.owed }] : [];
       });
       return { id: p.id, name: p.full_name, role: p.role, active: p.active, balance: mine.reduce((n, j) => n + j.owed, 0), jobs: mine };
     })
@@ -279,19 +279,22 @@ export async function getReceipt(actor: Actor, expenseId: string): Promise<{ fil
 
 /* ---------------- end of the job and payments ---------------- */
 
-/** The admin enters what the customer paid; the job becomes done. Calling it again corrects the price. */
-export async function finishJob(actor: Actor, jobId: string, price: number | null) {
+/** The admin enters what the customer paid and who received that money; the job becomes done. Calling it again corrects the price. */
+export async function finishJob(actor: Actor, jobId: string, price: number | null, receivedBy: string) {
   assertAdmin(actor);
   if (!isUuid(jobId)) throw new PortalError("NOT_FOUND");
   if (price === null || !Number.isSafeInteger(price) || price <= 0) throw new PortalError("AMOUNT");
   const db = await getDb();
+  const [cur] = await db.query("select price_to from jobs where id = $1", [jobId]);
+  if (!cur) throw new PortalError("NOT_FOUND");
+  await assertPayer(receivedBy, cur.price_to);
   const rows = await db.query(
     `with j as (
-       update jobs set price_centimes = $2::bigint, status = 'done', open = false, updated_at = now()
+       update jobs set price_centimes = $2::bigint, price_to = $3::uuid, status = 'done', open = false, updated_at = now()
         where id = $1 and exists (select 1 from job_workers w where w.job_id = $1) returning id
      ), a as (delete from job_applications where job_id in (select id from j))
      select id from j`,
-    [jobId, price],
+    [jobId, price, receivedBy],
   );
   if (!rows[0]) throw new PortalError("NO_WORKER_START");
 }

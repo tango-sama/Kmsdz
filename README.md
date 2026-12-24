@@ -112,7 +112,7 @@ URL: `https://www.kms-dz.com/ar/portal` (French: `/fr/portal`) — linked discre
 - **Labour** (*يد عاملة*): the form also asks which worker of the job received the money. Once confirmed it is an advance: deducted from what that worker is owed, given back to whoever paid it, and **not** a job cost. The balance can go below zero (shown as an advance until the price is entered, then as received too much). Labour saved before this rule has no receiver and stays a job cost until edited.
 - **Balances** (`/portal/balances`): one figure per admin and worker over all their jobs, the sum of the job accounts. Positive = owed money, negative = received more than their due so far. Unconfirmed expenses are left out; payments are deducted. Workers see only their own.
 - **Payments** name the admin or worker who handed over the money; it is added to that person's balance and does not change the job cost or profit. Payments recorded before this was asked name nobody and count as company money.
-- **End of the job**: the admin enters the price. Profit = price − confirmed expenses. Each person is owed *what they paid + their share of the profit − what they already received*. On a loss everyone gets back what they paid and shares are zero. Payments are recorded per person and cannot exceed what is owed.
+- **End of the job**: the admin enters the price and **who received the customer's money**; the price is deducted from that person's balance because they hold it. Prices entered before this was asked name nobody (the company holds the money) until edited. Profit = price − confirmed expenses. Each person is owed *what they paid + their share of the profit − what they already received*. On a loss everyone gets back what they paid and shares are zero. Payments are recorded per person and cannot exceed what is owed.
 - **Workers see only their own amounts**, never the price, the profit, the percentages or other people's expenses and receipts (enforced on the server).
 - **Notifications** (bell) are inside the portal only: worker added to a job, application accepted/declined, worker expense waiting, new application. No phone push, e-mail or SMS.
 - Amounts are stored in whole centimes. A job or user with recorded money cannot be deleted (deactivate the user instead).
@@ -172,7 +172,7 @@ No certifications, licences, project references, testimonials, statistics or com
 
 ## 5. Tests & quality
 
-`npm test` runs 109 tests (incl. the worker portal: login/lockout/sessions, per-worker visibility, file authorisation, news permissions, SQL-injection attempts) and, before them, API behaviour with a mocked Google (success, header creation, duplicates, 500/403/auth failures,
+`npm test` runs 111 tests (incl. the worker portal: login/lockout/sessions, per-worker visibility, file authorisation, news permissions, SQL-injection attempts) and, before them, API behaviour with a mocked Google (success, header creation, duplicates, 500/403/auth failures,
 honeypot, too-fast, validation, consent, rate limit, formula injection, file sniffing, contact form), Algerian phone rules, i18n key parity.
 Also verified in a real browser (Chromium): RTL/LTR layouts at phone/desktop widths with no horizontal overflow, step validation messages
 in Arabic, file rejection, failure state on a non-configured server (no confirmation shown), success → confirmation, language switch + cookie.

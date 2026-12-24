@@ -163,6 +163,7 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
         )}
         <div className="mt-3 space-y-1 text-sm text-white/75">
           {a.price === null && <p>{w.noPrice}</p>}
+          {a.price !== null && <p>{a.collector ? <>{w.collectedBy}: <b><bdi>{a.collector.name}</bdi></b></> : w.noCollector}</p>}
           {loss && <p>{w.lossNote}</p>}
           {a.price !== null && job.status !== "done" && <p>{w.provisional}</p>}
           {waiting.length > 0 && <p className="font-bold text-amber-300">{w.waitingSum}: <Money v={waiting.reduce((n, e) => n + e.amount, 0)} t={t} /></p>}
@@ -174,6 +175,11 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
                 <input type="hidden" name="jobId" value={job.id} />
                 <label className="label" htmlFor="price">{w.priceField}</label>
                 <input key={a.price} id="price" name="price" required inputMode="decimal" dir="ltr" maxLength={16} defaultValue={a.price === null ? "" : plainAmount(a.price)} className="field text-start" />
+                <fieldset key={a.collector?.id ?? "none"}><legend className="label">{w.collector}</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {(a.collector && !payers.some((p) => p.id === a.collector?.id) ? [...payers, { id: a.collector.id, fullName: a.collector.name }] : payers).map((p) => <label key={p.id} className="chip"><input type="radio" name="priceTo" value={p.id} required defaultChecked={a.collector?.id === p.id} className="sr-only" />{p.fullName}</label>)}
+                  </div>
+                  <p className="mt-1.5 text-xs text-ink-500">{w.collectorHint}</p></fieldset>
                 <p className="text-xs text-ink-500">{w.finishHint}</p>
               </ActionForm>
             </Fold>
@@ -203,9 +209,10 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
             {a.rows.map((r) => (
               <li key={r.id} className="py-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3"><h3 className="font-extrabold">{r.name}</h3>
-                  {r.owed === 0 ? (a.price !== null || r.received > 0 || r.advance > 0) && <b className="text-green-700">{w.settled}</b> : <span className="text-sm text-ink-500">{r.owed >= 0 ? w.owed : a.price === null ? w.advanceLeft : w.over} <b className="text-xl text-ink"><Money v={Math.abs(r.owed)} t={t} /></b></span>}</div>
+                  {r.owed === 0 ? (a.price !== null || r.received > 0 || r.advance > 0) && <b className="text-green-700">{w.settled}</b> : <span className="text-sm text-ink-500">{r.owed >= 0 ? w.owed : r.collected > 0 ? w.holds : a.price === null ? w.advanceLeft : w.over} <b className="text-xl text-ink"><Money v={Math.abs(r.owed)} t={t} /></b></span>}</div>
                 <dl className="mt-1 max-w-md text-sm text-ink-600">
                   <div className="flex justify-between gap-3"><dt>{w.paid}</dt><dd><Money v={r.paid} t={t} /></dd></div>
+                  {r.collected > 0 && <div className="flex justify-between gap-3"><dt>{w.collected}</dt><dd><Money v={r.collected} t={t} /></dd></div>}
                   {r.gave > 0 && <div className="flex justify-between gap-3"><dt>{w.gave}</dt><dd><Money v={r.gave} t={t} /></dd></div>}
                   <div className="flex justify-between gap-3"><dt>{w.profitShare}{r.share !== null && <> (<span className="ltr-isolate">{r.share / 100}%</span>)</>}</dt><dd>{a.profit === null ? "—" : <Money v={r.profit} t={t} />}</dd></div>
                   <div className="flex justify-between gap-3"><dt>{w.received}</dt><dd><Money v={r.received} t={t} /></dd></div>
@@ -264,7 +271,8 @@ export function WorkerMoney({ t, locale, job, meId, canAdd, money, expenses, lab
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           <Figure label={w.myPaid}><Money v={money?.paid ?? 0} t={t} /></Figure>
           <Figure label={w.myReceived}><Money v={money?.received ?? 0} t={t} /></Figure>
-          <Figure label={(money?.owed ?? 0) >= 0 ? w.myOwed : job.status === "done" ? w.myOver : w.myAdvance} tone="text-brand"><Money v={Math.abs(money?.owed ?? 0)} t={t} /></Figure>
+          {!!money?.collected && <Figure label={w.myCollected}><Money v={money.collected} t={t} /></Figure>}
+          <Figure label={(money?.owed ?? 0) >= 0 ? w.myOwed : money?.collected ? w.myHolds : job.status === "done" ? w.myOver : w.myAdvance} tone="text-brand"><Money v={Math.abs(money?.owed ?? 0)} t={t} /></Figure>
         </dl>
         {waiting > 0 && <p className="mt-3 text-sm font-bold text-amber-300">{w.waitingSum}: <Money v={waiting} t={t} /></p>}
         {job.status !== "done" && <p className="mt-2 text-sm text-white/75">{w.provisional}</p>}

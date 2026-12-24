@@ -71,7 +71,7 @@ export default async function JobsPage({ params, searchParams }: { params: Promi
                       {total.profit !== null && <span>{total.profit < 0 ? w.loss : w.profit}: <b className={total.profit < 0 ? "text-red-600" : "text-ink"}><Money v={Math.abs(total.profit)} t={t} /></b></span>}
                     </p>
                   )}
-                  {own && own.owed !== 0 && <p className="mt-3 border-t border-ink/10 pt-3 text-sm text-ink-500">{own.owed > 0 ? w.myOwed : j.status === "done" ? w.myOver : w.myAdvance}: <b className="text-ink"><Money v={Math.abs(own.owed)} t={t} /></b></p>}
+                  {own && own.owed !== 0 && <p className="mt-3 border-t border-ink/10 pt-3 text-sm text-ink-500">{own.owed > 0 ? w.myOwed : own.collected ? w.myHolds : j.status === "done" ? w.myOver : w.myAdvance}: <b className="text-ink"><Money v={Math.abs(own.owed)} t={t} /></b></p>}
                 </Link>
               </li>
             );

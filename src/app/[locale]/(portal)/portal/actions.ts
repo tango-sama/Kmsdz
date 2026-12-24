@@ -250,7 +250,7 @@ export async function confirmExpensesAction(_: ActionState, fd: FormData): Promi
   return run(fd, requireAdmin, (me) => money.confirmExpenses(me, str(fd, "jobId"), seen));
 }
 export async function finishJobAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  return run(fd, requireAdmin, (me) => money.finishJob(me, str(fd, "jobId"), parseAmount(str(fd, "price"))));
+  return run(fd, requireAdmin, (me) => money.finishJob(me, str(fd, "jobId"), parseAmount(str(fd, "price")), str(fd, "priceTo")));
 }
 export async function addPaymentAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return run(fd, requireAdmin, (me) => money.addPayment(me, str(fd, "jobId"), str(fd, "userId"), parseAmount(str(fd, "amount")), str(fd, "date"), str(fd, "paidFrom")));
