@@ -159,17 +159,35 @@ export const SCHEMA_STATEMENTS: string[] = [
       create index if not exists job_expenses_receiver_idx on job_expenses(received_by);
     end if;
   end $$`,
-  // the admin or worker who handed over a payment; null on payments recorded before this was asked (company money)
+  // the admin or worker who handed over a payment; null = the company vault
   `do $$ begin
     if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'job_payments' and column_name = 'paid_from') then
       alter table job_payments add column if not exists paid_from uuid references users(id) on delete restrict;
       create index if not exists job_payments_giver_idx on job_payments(paid_from);
     end if;
   end $$`,
-  // the admin or worker who received the customer's money; null on prices entered before this was asked (held by the company)
+  // the admin or worker who received the customer's money; null = the company vault
   `do $$ begin
     if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'jobs' and column_name = 'price_to') then
       alter table jobs add column if not exists price_to uuid references users(id) on delete restrict;
+    end if;
+  end $$`,
+  // "cash it": a payer asks for a confirmed expense back; the payment that answers it carries expense_id. The company vault: money put in (+) or taken out (−)
+  `do $$ begin
+    if to_regclass('vault_moves') is null then
+      alter table job_expenses add column if not exists cash_requested_at timestamptz;
+      alter table job_payments add column if not exists expense_id uuid unique references job_expenses(id) on delete restrict;
+      alter table notifications drop constraint if exists notifications_kind_check;
+      alter table notifications add constraint notifications_kind_check check (kind in ('job_added','app_accepted','app_declined','application','expense','cash_request','cash_paid','cash_declined'));
+      create table vault_moves (
+        id uuid primary key default gen_random_uuid(),
+        amount bigint not null check (amount <> 0),
+        user_id uuid references users(id) on delete restrict,
+        note text not null default '',
+        moved_on date not null,
+        created_by uuid references users(id) on delete set null,
+        created_at timestamptz not null default now()
+      );
     end if;
   end $$`,
   // the first administrator used to be called "Administrateur"; use the username until a real name is entered

@@ -22,7 +22,7 @@ export class PortalError extends Error {
 export type PortalErrorCode =
   | "VALIDATION" | "FORBIDDEN" | "NOT_FOUND" | "USERNAME_TAKEN" | "WEAK_PASSWORD" | "PASSWORD_MISMATCH"
   | "WRONG_PASSWORD" | "LAST_ADMIN" | "SELF" | "FILE_REQUIRED" | "FILE_TYPE" | "FILE_SIZE"
-  | "INVALID_CREDENTIALS" | "LOCKED" | "NOT_CONFIGURED" | "NO_WORKER" | "NO_WORKER_START" | "SHARE" | "SHARE_TOTAL" | "AMOUNT" | "EXPENSE_TEXT" | "LABOUR_WORKER" | "PAYER" | "OVERPAY" | "HAS_MONEY" | "STALE" | "NOT_OPEN" | "EMAIL_TAKEN" | "TOO_MANY" | "UNKNOWN";
+  | "INVALID_CREDENTIALS" | "LOCKED" | "NOT_CONFIGURED" | "NO_WORKER" | "NO_WORKER_START" | "SHARE" | "SHARE_TOTAL" | "AMOUNT" | "EXPENSE_TEXT" | "LABOUR_WORKER" | "PAYER" | "OVERPAY" | "PAID_BACK" | "CASH_SOURCE" | "VAULT_EMPTY" | "HAS_MONEY" | "STALE" | "NOT_OPEN" | "EMAIL_TAKEN" | "TOO_MANY" | "UNKNOWN";
 
 export const isStaff = (actor: Pick<Actor, "role">) => actor.role === "admin" || actor.role === "worker";
 

@@ -34,15 +34,19 @@ export type AccountInput = {
   advances?: { id: string; name: string; amount: number }[];
   /** payments handed over by this person: owed back to them, and not a job cost */
   gave?: { id: string; name: string; amount: number }[];
-  /** who received the customer's money; without a name the company holds it */
+  /** who received the customer's money; without a name it is in the company vault */
   collector?: { id: string; name: string } | null;
+  /** confirmed expenses not paid back through "cash it", oldest first; `id` is the payer. They are part of `paid`. */
+  open?: { expense: string; id: string; amount: number }[];
 };
-export type AccountRow = { id: string; name: string; share: number | null; paid: number; profit: number; received: number; advance: number; gave: number; collected: number; owed: number };
-export type Account = { price: number | null; cost: number; profit: number | null; rows: AccountRow[]; company: number; collector: { id: string; name: string } | null };
+export type AccountRow = { id: string; name: string; share: number | null; paid: number; profit: number; received: number; advance: number; gave: number; collected: number; owed: number; unreturned: number; payable: number };
+export type Account = { price: number | null; cost: number; profit: number | null; rows: AccountRow[]; company: number; collector: { id: string; name: string } | null; settled: string[] };
 
 /**
  * Everyone first gets back what they paid, then their percentage of the profit, minus what they already received.
  * Labour paid to a worker of the job is an advance on their balance, not a cost: counting it as both would charge it twice.
+ * `unreturned` is the part of `owed` made of expenses that only go back through "cash it"; `payable` is the rest.
+ * Older payments that went beyond someone's share already gave some expenses back: those are `settled`, so nobody is paid twice.
  * At a loss the shares are zero and the company carries it. Shares round down; the remainder stays with the company.
  */
 export function computeAccount(a: AccountInput): Account {
@@ -53,6 +57,7 @@ export function computeAccount(a: AccountInput): Account {
   const profit = a.price === null ? null : a.price - cost;
   const pool = Math.max(0, profit ?? 0);
   const names = new Map([...a.workers, ...a.paid, ...a.received, ...advances, ...given, ...(collector ? [collector] : [])].map((p) => [p.id, p.name]));
+  const settled: string[] = [];
   const rows = [...names].map(([id, name]) => {
     const share = a.workers.find((w) => w.id === id)?.share ?? null;
     const paid = a.paid.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
@@ -61,7 +66,15 @@ export function computeAccount(a: AccountInput): Account {
     const gave = given.filter((p) => p.id === id).reduce((n, p) => n + p.amount, 0);
     const collected = collector?.id === id ? (a.price ?? 0) : 0;
     const part = Math.floor((pool * (share ?? 0)) / 10000);
-    return { id, name, share, paid, profit: part, received, advance, gave, collected, owed: paid + gave + part - received - advance - collected };
+    const owed = paid + gave + part - received - advance - collected;
+    const open = (a.open ?? []).filter((e) => e.id === id);
+    const openSum = open.reduce((n, e) => n + e.amount, 0);
+    let covered = a.open ? received - (paid - openSum) - part - gave : 0;
+    let unreturned = 0;
+    for (const e of open) {
+      if (covered >= e.amount) { covered -= e.amount; settled.push(e.expense); } else unreturned += e.amount;
+    }
+    return { id, name, share, paid, profit: part, received, advance, gave, collected, owed, unreturned, payable: owed - unreturned };
   });
-  return { price: a.price, cost, profit, rows, company: pool - rows.reduce((n, r) => n + r.profit, 0), collector };
+  return { price: a.price, cost, profit, rows, company: pool - rows.reduce((n, r) => n + r.profit, 0), collector, settled };
 }

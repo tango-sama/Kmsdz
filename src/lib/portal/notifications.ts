@@ -3,15 +3,16 @@ import { getDb } from "@/lib/db";
 import { isUuid, type Actor } from "./types";
 
 /** Notifications inside the worker space. They are written by jobs.ts and job-money.ts together with the change they report. */
-export type NotificationKind = "job_added" | "app_accepted" | "app_declined" | "application" | "expense";
+export type NotificationKind = "job_added" | "app_accepted" | "app_declined" | "application" | "expense" | "cash_request" | "cash_paid" | "cash_declined";
 export type Notification = {
   id: string; kind: NotificationKind; jobId: string; jobTitle: string; actorName: string; what: string | null; amount: number | null;
-  /** false once handled: the expense is confirmed, or the application answered */
+  /** false once handled: the expense is confirmed, or the application or cash request answered */
   waiting: boolean; unread: boolean; createdAt: Date;
 };
 
 // an expense or application that has been dealt with no longer needs attention, even if nobody opened the notification
 const WAITING = `case n.kind when 'expense' then exists (select 1 from job_expenses e where e.id = n.expense_id and not e.confirmed)
+  when 'cash_request' then exists (select 1 from job_expenses e where e.id = n.expense_id and e.cash_requested_at is not null)
   when 'application' then exists (select 1 from job_applications a where a.job_id = n.job_id and a.user_id = n.actor_id) else true end`;
 
 export async function countUnread(actor: Actor): Promise<number> {

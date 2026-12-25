@@ -11,8 +11,8 @@ export function NotificationList({ notes, locale, t, className = "" }: { notes: 
   return (
     <ul className={`space-y-3 ${className}`}>
       {notes.map((x) => {
-        const ask = x.kind === "expense" || x.kind === "application";
-        const text = x.kind === "expense" ? `${x.waiting ? n.expense : n.expenseDone} ${x.actorName}` : x.kind === "application" ? `${x.waiting ? n.application : n.applicationDone} ${x.actorName}` : n[x.kind];
+        const ask = x.kind === "expense" || x.kind === "application" || x.kind === "cash_request";
+        const text = x.kind === "expense" ? `${x.waiting ? n.expense : n.expenseDone} ${x.actorName}` : x.kind === "application" ? `${x.waiting ? n.application : n.applicationDone} ${x.actorName}` : x.kind === "cash_request" ? `${x.waiting ? n.cash_request : n.cashDone} ${x.actorName}` : n[x.kind];
         const tone = !x.unread ? "border-ink/10 bg-white" : ask ? "border-amber-400 bg-amber-50" : "border-blue-400 bg-blue-50";
         return (
           <li key={x.id}>

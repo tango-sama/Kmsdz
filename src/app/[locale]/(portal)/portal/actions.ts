@@ -270,6 +270,22 @@ export async function deletePaymentAction(_: ActionState, fd: FormData): Promise
   return run(fd, requireAdmin, (me) => money.deletePayment(me, str(fd, "id")));
 }
 
+export async function requestCashAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireActor, (me) => money.requestCash(me, str(fd, "id")));
+}
+export async function payCashAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireAdmin, (me) => money.payCash(me, str(fd, "id"), Number(str(fd, "seen")), str(fd, "source")));
+}
+export async function declineCashAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireAdmin, (me) => money.declineCash(me, str(fd, "id")));
+}
+export async function moveVaultAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireAdmin, (me) => money.moveVault(me, { direction: str(fd, "direction"), amount: parseAmount(str(fd, "amount")), userId: str(fd, "userId"), note: str(fd, "note"), date: str(fd, "date") }));
+}
+export async function deleteVaultMoveAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(fd, requireAdmin, (me) => money.deleteVaultMove(me, str(fd, "id")));
+}
+
 /** Called when a job page with unread notifications is opened. */
 export async function markJobReadAction(locale: Locale, jobId: string) {
   if (!isLocale(locale) || typeof jobId !== "string") return;

@@ -6,7 +6,7 @@ import { login } from "../src/lib/auth/login.ts";
 import { registerCustomer } from "../src/lib/auth/register.ts";
 import { createUser, deleteUser, listPayers, setActive } from "../src/lib/portal/users.ts";
 import { addWorker, applyForJob, createJob, declineApplication, deleteJob, getJob, getJobShares, hasApplied, listApplications, listJobs, setJobStatus, updateJob, withdrawApplication } from "../src/lib/portal/jobs.ts";
-import { addExpense, addPayment, confirmExpenses, deleteExpense, deletePayment, finishJob, getJobMoney, getJobTotals, getBalances, getMyExpenses, getMyLabour, getMyMoney, getReceipt, updateExpense } from "../src/lib/portal/job-money.ts";
+import { addExpense, addPayment, confirmExpenses, declineCash, deleteExpense, deletePayment, deleteVaultMove, finishJob, getJobMoney, getJobTotals, getBalances, getMyExpenses, getMyLabour, getMyMoney, getReceipt, getVault, moveVault, payCash, requestCash, updateExpense, VAULT } from "../src/lib/portal/job-money.ts";
 import { countUnread, listNotifications, markJobRead } from "../src/lib/portal/notifications.ts";
 import { computeAccount, parseAmount, parseShare } from "../src/lib/portal/money.ts";
 import { PortalError, type Actor } from "../src/lib/portal/types.ts";
@@ -193,12 +193,12 @@ describe("expenses, profit and payments", () => {
     assert.equal(await getReceipt(admin, e.id), null);
   });
   it("payments reduce what is owed and cannot exceed it", async () => {
-    await rejects(() => addPayment(admin, id, ahmed.id, 120001 * DA, date, admin.id), "OVERPAY");
+    await rejects(() => addPayment(admin, id, ahmed.id, 90001 * DA, date, admin.id), "OVERPAY"); // the 30,000 expense waits for "cash it"
     await rejects(() => addPayment(ahmed, id, ahmed.id, 100, date, admin.id), "FORBIDDEN");
-    await addPayment(admin, id, ahmed.id, 120000 * DA, date, admin.id);
-    assert.equal((await row(id, ahmed))!.owed, 0);
+    await addPayment(admin, id, ahmed.id, 90000 * DA, date, admin.id);
+    assert.deepEqual([(await row(id, ahmed))!.owed, (await row(id, ahmed))!.payable], [30000 * DA, 0]);
     await rejects(() => addPayment(admin, id, ahmed.id, 1, date, admin.id), "OVERPAY");
-    const twice = await Promise.allSettled([1, 2].map(() => addPayment(admin, id, karim.id, 80000 * DA, date, admin.id)));
+    const twice = await Promise.allSettled([1, 2].map(() => addPayment(admin, id, karim.id, 60000 * DA, date, admin.id)));
     assert.equal(twice.filter((r) => r.status === "fulfilled").length, 1, "a double click pays once");
     const p = (await getJobMoney(admin, id)).payments.find((x) => x.userId === karim.id)!;
     await deletePayment(admin, p.id);
@@ -208,7 +208,7 @@ describe("expenses, profit and payments", () => {
     await rejects(() => getJobMoney(ahmed, id), "FORBIDDEN");
     await rejects(() => getJobTotals(ahmed, [id]), "FORBIDDEN");
     await rejects(() => getJobShares(ahmed, id), "FORBIDDEN");
-    assert.deepEqual((await getMyMoney(ahmed, [id])).get(id), { paid: 30000 * DA, received: 120000 * DA, collected: 0, owed: 0 });
+    assert.deepEqual((await getMyMoney(ahmed, [id])).get(id), { paid: 30000 * DA, received: 90000 * DA, collected: 0, owed: 30000 * DA });
     assert.deepEqual((await getMyExpenses(ahmed, id)).map((e) => e.what), ["Ciment"]);
     assert.equal((await getMyMoney(youcef, [id])).size, 0);
     const seen = JSON.stringify([await getJob(ahmed, id), await listJobs(ahmed)]);
@@ -350,6 +350,134 @@ describe("balances", () => {
   });
 });
 
+describe('"cash it" and the company vault', () => {
+  let id = "", cement = "", boss2: Actor;
+  const vault = async () => (await getVault(admin)).total;
+  const state = async (e: string) => (await getJobMoney(admin, id)).expenses.find((x) => x.id === e)!.state;
+  const balance = async (who: Actor) => (await getBalances(admin)).find((b) => b.id === who.id)!.balance;
+  const move = (direction: string, amount: number | null, userId = "") => moveVault(admin, { direction, amount, userId, note: "", date });
+  before(async () => {
+    const u = await createUser(admin, { username: "boss2", fullName: "boss2", role: "admin" });
+    boss2 = { ...admin, id: u.id, username: "boss2", fullName: "boss2" };
+    id = await newJob("Remboursement");
+    const v = await vault(); // left over from the older prices and payments above
+    if (v) await move(v > 0 ? "out" : "in", Math.abs(v));
+    assert.equal(await vault(), 0);
+  });
+  it("money goes in and out of the vault, with the person it came from or went to", async () => {
+    for (const who of [ahmed, customer]) {
+      await rejects(() => getVault(who), "FORBIDDEN");
+      await rejects(() => moveVault(who, { direction: "in", amount: 1, userId: "", note: "", date }), "FORBIDDEN");
+    }
+    await rejects(() => move("in", null), "AMOUNT");
+    await rejects(() => move("sideways", 5), "VALIDATION");
+    await rejects(() => move("in", 5, customer.id), "PAYER");
+    await rejects(() => move("out", 1), "VAULT_EMPTY");
+    const was = await balance(boss2);
+    await move("in", 1000);
+    await move("in", 500, boss2.id);
+    assert.deepEqual([await vault(), await balance(boss2)], [1500, was + 500]);
+    await move("out", 700, boss2.id);
+    assert.deepEqual([await vault(), await balance(boss2)], [800, was - 200]);
+    await rejects(() => deleteUser(admin, boss2.id), "HAS_MONEY");
+    for (const l of (await getVault(admin)).lines.filter((x) => x.person === "boss2")) await deleteVaultMove(admin, l.id);
+    assert.deepEqual([await vault(), await balance(boss2)], [1000, was]);
+  });
+  it("a confirmed expense stays on the payer's balance until the payer asks for it", async () => {
+    cement = await addExpense(ahmed, id, { what: "Ciment", amount: 600, date });
+    assert.equal(await state(cement), "waiting");
+    await rejects(() => requestCash(ahmed, cement), "STALE");
+    await confirmExpenses(admin, id, [{ id: cement, amount: 600 }]);
+    assert.equal(await state(cement), "unpaid");
+    assert.equal((await row(id, ahmed))!.owed, 600);
+    await rejects(() => payCash(admin, cement, 600, VAULT), "STALE");
+    await rejects(() => addPayment(admin, id, ahmed.id, 1, date, admin.id), "OVERPAY");
+    for (const who of [karim, admin]) await rejects(() => requestCash(who, cement), "FORBIDDEN");
+    await rejects(() => requestCash(customer, cement), "FORBIDDEN");
+  });
+  it("asking notifies every admin; declining tells the payer and changes no balance", async () => {
+    const before = await countUnread(admin);
+    await requestCash(ahmed, cement);
+    await rejects(() => requestCash(ahmed, cement), "STALE");
+    assert.equal(await state(cement), "requested");
+    assert.deepEqual([await countUnread(admin), await countUnread(boss2)], [before + 1, 1]);
+    assert.equal((await listNotifications(boss2))[0].kind, "cash_request");
+    assert.equal((await row(id, ahmed))!.owed, 600);
+    await rejects(() => declineCash(ahmed, cement), "FORBIDDEN");
+    await declineCash(admin, cement);
+    assert.equal((await listNotifications(ahmed))[0].kind, "cash_declined");
+    assert.deepEqual([await state(cement), (await row(id, ahmed))!.owed, await countUnread(boss2)], ["unpaid", 600, 0]);
+    await requestCash(ahmed, cement);
+    assert.equal(await countUnread(boss2), 1, "asking again replaces the old notification");
+  });
+  it("accepting from the vault pays once, and the paid-back expense is locked", async () => {
+    await rejects(() => payCash(ahmed, cement, 600, VAULT), "FORBIDDEN");
+    await rejects(() => payCash(admin, cement, 600, ""), "CASH_SOURCE");
+    await rejects(() => payCash(admin, cement, 599, VAULT), "STALE");
+    const twice = await Promise.allSettled([payCash(admin, cement, 600, VAULT), payCash(boss2, cement, 600, "own")]);
+    assert.equal(twice.filter((r) => r.status === "fulfilled").length, 1);
+    const [p, ...more] = (await getJobMoney(admin, id)).payments;
+    assert.equal(more.length, 0);
+    if (p.fromName) { await deletePayment(admin, p.id); await requestCash(ahmed, cement); await payCash(admin, cement, 600, VAULT); }
+    assert.deepEqual([await state(cement), await vault(), (await row(id, ahmed))!.owed], ["returned", 400, 0]);
+    assert.equal((await getMyExpenses(ahmed, id))[0].returnedBy, null);
+    assert.equal((await listNotifications(ahmed))[0].kind, "cash_paid");
+    assert.equal((await getJobMoney(admin, id)).account.cost, 600, "still a cost of the job");
+    await rejects(() => requestCash(ahmed, cement), "PAID_BACK");
+    await rejects(() => updateExpense(admin, cement, { what: "Ciment", amount: 1, date, paidBy: ahmed.id }), "PAID_BACK");
+    await rejects(() => deleteExpense(admin, cement), "PAID_BACK");
+    await deletePayment(admin, (await getJobMoney(admin, id)).payments[0].id);
+    assert.deepEqual([await state(cement), await vault(), (await row(id, ahmed))!.owed], ["unpaid", 1000, 600]);
+  });
+  it("accepting from their own balance adds the amount to the admin; nobody pays themselves that way", async () => {
+    const was = await balance(boss2);
+    await requestCash(ahmed, cement);
+    await payCash(boss2, cement, 600, "own");
+    assert.deepEqual([await balance(boss2), await vault(), (await row(id, ahmed))!.owed], [was + 600, 1000, 0]);
+    const sand = await addExpense(admin, id, { what: "Sable", amount: 900, date, paidBy: admin.id });
+    await requestCash(admin, sand);
+    await rejects(() => payCash(admin, sand, 900, "own"), "CASH_SOURCE");
+    await payCash(admin, sand, 900, VAULT);
+    assert.deepEqual([await state(sand), await vault()], ["returned", 100]);
+  });
+  it("an empty vault pays nothing, and changing the amount cancels the request", async () => {
+    const e = await addExpense(admin, id, { what: "Peinture", amount: 101, date, paidBy: karim.id });
+    await requestCash(karim, e);
+    await rejects(() => payCash(admin, e, 101, VAULT), "VAULT_EMPTY");
+    assert.equal(await state(e), "requested");
+    await updateExpense(admin, e, { what: "Peinture blanche", amount: 101, date, paidBy: karim.id });
+    assert.equal(await state(e), "requested", "a new text keeps it");
+    await updateExpense(admin, e, { what: "Peinture blanche", amount: 90, date, paidBy: karim.id });
+    assert.equal(await state(e), "unpaid");
+    await deleteExpense(admin, e);
+  });
+  it("a price can go into the vault and payments can come out of it", async () => {
+    await finishJob(admin, id, 11500, VAULT);
+    assert.equal(await vault(), 11600);
+    assert.equal((await getJobMoney(admin, id)).account.collector, null);
+    assert.equal((await row(id, ahmed))!.payable, 6000);
+    await addPayment(admin, id, ahmed.id, 6000, date, VAULT);
+    await rejects(() => addPayment(admin, id, karim.id, 4000, date, "nobody"), "PAYER");
+    assert.equal(await vault(), 5600);
+    await move("out", 5000);
+    await rejects(() => addPayment(admin, id, karim.id, 4000, date, VAULT), "VAULT_EMPTY");
+    await addPayment(admin, id, karim.id, 600, date, VAULT);
+    assert.equal(await vault(), 0);
+    assert.deepEqual((await getVault(admin)).lines.filter((l) => l.jobId === id).map((l) => l.amount).sort((a, b) => a - b), [-6000, -900, -600, 11500]);
+  });
+  it("expenses already covered by an older, larger payment are not paid twice", async () => {
+    const db = await getDb();
+    const job = await newJob("Ancien paiement complet");
+    const old = await addExpense(admin, job, { what: "Fer", amount: 300, date, paidBy: ahmed.id });
+    await finishJob(admin, job, 1300, cashier.id);
+    await db.query("insert into job_payments (job_id, user_id, amount, paid_on, paid_from) values ($1, $2, 900, $3, $4)", [job, ahmed.id, date, admin.id]);
+    assert.equal((await getMyExpenses(ahmed, job))[0].state, "returned");
+    await rejects(() => requestCash(ahmed, old), "PAID_BACK");
+    const next = await addExpense(admin, job, { what: "Bois", amount: 100, date: "2026-12-21", paidBy: ahmed.id });
+    assert.deepEqual((await getMyExpenses(ahmed, job)).map((e) => [e.id === next, e.state]), [[false, "returned"], [true, "unpaid"]]);
+  });
+});
+
 describe("upgrading the live database", () => {
   it("adds the new tables to an existing one and keeps its jobs; running it again changes nothing", async () => {
     const { PGlite } = await import("@electric-sql/pglite");
@@ -361,6 +489,20 @@ describe("upgrading the live database", () => {
     const r = await pg.query<{ title: string; open: boolean; price_centimes: null }>("select title, open, price_centimes from jobs");
     assert.deepEqual(r.rows, [{ title: "Ancien chantier", open: false, price_centimes: null }]);
     assert.ok(await getDb());
+  });
+  it("turns on cash requests and the vault in a database that already has jobs with money", async () => {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const pg = new PGlite();
+    for (const q of SCHEMA_STATEMENTS.filter((q) => !q.includes("vault_moves"))) await pg.query(q);
+    await pg.query("insert into users (id, username, full_name, role, password_hash) values ('00000000-0000-4000-8000-000000000001', 'a', 'A', 'admin', 'x')");
+    await pg.query("insert into jobs (id, title) values ('00000000-0000-4000-8000-000000000002', 'Chantier')");
+    const note = "insert into notifications (user_id, kind, job_id) values ('00000000-0000-4000-8000-000000000001', $1, '00000000-0000-4000-8000-000000000002')";
+    await pg.query(note, ["expense"]);
+    await assert.rejects(pg.query(note, ["cash_request"]));
+    for (let i = 0; i < 2; i++) for (const q of SCHEMA_STATEMENTS) await pg.query(q);
+    await pg.query(note, ["cash_request"]);
+    await assert.rejects(pg.query(note, ["bogus"]));
+    assert.equal((await pg.query("select 1 from notifications")).rows.length, 2);
   });
   it("an expense saved before types existed keeps its text and can still be edited", async () => {
     const db = await getDb();

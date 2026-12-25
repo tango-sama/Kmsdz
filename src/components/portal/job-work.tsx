@@ -6,8 +6,8 @@ import type { Expense, MyMoney, Payment } from "@/lib/portal/job-money";
 import type { Job } from "@/lib/portal/jobs";
 import { plainAmount, type Account } from "@/lib/portal/money";
 import {
-  addExpenseAction, addPaymentAction, addWorkerAction, applyAction, confirmExpensesAction, declineApplicationAction, deleteExpenseAction,
-  deletePaymentAction, finishJobAction, updateExpenseAction, withdrawAction,
+  addExpenseAction, addPaymentAction, addWorkerAction, applyAction, confirmExpensesAction, declineApplicationAction, declineCashAction, deleteExpenseAction,
+  deletePaymentAction, finishJobAction, payCashAction, requestCashAction, updateExpenseAction, withdrawAction,
 } from "@/app/[locale]/(portal)/portal/actions";
 import { ActionForm } from "./action-form";
 import { Money } from "./bits";
@@ -95,15 +95,26 @@ const Figure = ({ label, children, tone = "" }: { label: string; children: React
   <div><dt className="text-sm text-white/70">{label}</dt><dd className={`text-xl font-extrabold sm:text-2xl ${tone}`}>{children}</dd></div>
 );
 
-function ExpenseList({ t, locale, jobId, expenses, payers, workers }: { t: PortalDict; locale: Locale; jobId: string; expenses: Expense[]; payers?: Named[]; workers: Named[] }) {
+/** Yellow waits for an admin, red is money its payer has not got back, green has been paid back. */
+const tones: Record<Expense["state"], [box: string, text: string]> = {
+  waiting: ["border-2 border-dashed border-amber-400 bg-amber-50", "text-amber-900"],
+  unpaid: ["border-2 border-red-400 bg-red-50", "text-red-700"],
+  requested: ["border-2 border-red-400 bg-red-50", "text-red-700"],
+  returned: ["border border-green-300 bg-green-50", "text-green-800"],
+};
+
+function ExpenseList({ t, locale, jobId, meId, vault, expenses, payers, workers }: { t: PortalDict; locale: Locale; jobId: string; meId: string; vault?: number; expenses: Expense[]; payers?: Named[]; workers: Named[] }) {
   const w = t.work;
   if (!expenses.length) return <p className="mt-4 text-sm text-ink-500">{w.noExpenses}</p>;
   return (
     <ul className="mt-4 space-y-3">
       {expenses.map((e) => (
-        <li key={e.id} className={`rounded-2xl p-4 ${e.confirmed ? "border border-green-300 bg-green-50" : "border-2 border-dashed border-amber-400 bg-amber-50"}`}>
-          <div className="flex items-baseline justify-between gap-3"><h3 dir="auto" className="min-w-0 whitespace-pre-line break-words font-extrabold">{e.what}</h3><b className="text-lg"><Money v={e.amount} t={t} /></b></div>
-          <p className={`text-sm font-bold ${e.confirmed ? "text-green-800" : "text-amber-900"}`}>{!e.confirmed ? w.waiting : e.receivedBy ? w.deducted : w.counted}</p>
+        <li key={e.id} className={`rounded-2xl p-4 ${tones[e.state][0]}`}>
+          <div className="flex items-baseline justify-between gap-3"><h3 dir="auto" className="min-w-0 whitespace-pre-line break-words font-extrabold">{e.what}</h3><b className={`text-lg ${e.confirmed ? tones[e.state][1] : ""}`}><Money v={e.amount} t={t} /></b></div>
+          <p className={`text-sm font-bold ${tones[e.state][1]}`}>
+            {e.state === "waiting" ? w.waiting : e.state === "requested" ? w.requested : e.state === "unpaid" ? (e.paidBy === meId ? w.myUnpaid : w.unpaid) : e.returnedBy === undefined ? w.covered : <>{w.returnedBy}: <bdi>{e.returnedBy ?? w.vault}</bdi></>}
+          </p>
+          {e.confirmed && <p className="text-sm text-ink-600">{e.receivedBy ? w.deducted : w.counted}</p>}
           {e.receivedBy && <p className="text-sm">{w.receivedBy}: <b>{e.receivedByName}</b></p>}
           <p className="text-sm text-ink-600">{e.type && `${w.types[e.type]} · `}{payers && <>{w.paidBy}: <b className="text-ink">{e.paidByName}</b> · </>}{fmtDate(e.date, locale)}{!e.hasReceipt && ` · ${w.noReceipt}`}</p>
           <div className="mt-3 flex flex-wrap items-start gap-2">
@@ -112,8 +123,27 @@ function ExpenseList({ t, locale, jobId, expenses, payers, workers }: { t: Porta
                 <input type="hidden" name="jobId" value={jobId} /><input type="hidden" name="seen" value={`${e.id}:${e.amount}:${e.receivedBy ?? ""}`} />
               </ActionForm>
             )}
+            {e.state === "unpaid" && e.paidBy === meId && (
+              <ActionForm action={requestCashAction} submitLabel={w.cash} submitClassName={green} inline><input type="hidden" name="id" value={e.id} /></ActionForm>
+            )}
+            {payers && e.state === "requested" && (
+              <>
+                <Fold label={w.cashAccept} className={green}>
+                  <ActionForm action={payCashAction} className="space-y-3" submitLabel={<>{w.cashAccept} · <Money v={e.amount} t={t} /></>}>
+                    <input type="hidden" name="id" value={e.id} /><input type="hidden" name="seen" value={e.amount} />
+                    <fieldset><legend className="label">{w.cashSource}</legend>
+                      <div className="flex flex-wrap gap-2">
+                        <label className="chip"><input type="radio" name="source" value="vault" required className="sr-only" />{w.vault} (<Money v={vault ?? 0} t={t} />)</label>
+                        {e.paidBy !== meId && <label className="chip"><input type="radio" name="source" value="own" required className="sr-only" />{w.own}</label>}
+                      </div>
+                      {e.paidBy !== meId && <p className="mt-1.5 text-xs text-ink-500">{w.cashHint}</p>}</fieldset>
+                  </ActionForm>
+                </Fold>
+                <ActionForm action={declineCashAction} submitLabel={w.decline} submitClassName={small} inline><input type="hidden" name="id" value={e.id} /></ActionForm>
+              </>
+            )}
             {e.hasReceipt && <a href={`/api/portal/receipts/${e.id}`} target="_blank" rel="noopener" className={small}><FileText className="h-4 w-4" aria-hidden />{w.openReceipt}</a>}
-            {(payers || !e.confirmed) && (
+            {(payers ? e.returnedBy === undefined : !e.confirmed) && (
               <>
                 <ActionForm action={deleteExpenseAction} submitLabel={t.common.delete} submitClassName={`${small} hover:!border-red-500 hover:!text-red-600`} confirm={w.confirmDeleteExpense} inline>
                   <input type="hidden" name="id" value={e.id} />
@@ -142,7 +172,7 @@ const AddExpense = ({ t, jobId, payers, workers }: { t: PortalDict; jobId: strin
   </Fold>
 );
 
-export function AdminMoney({ t, locale, job, account: a, expenses, payments, payers }: { t: PortalDict; locale: Locale; job: Job; account: Account; expenses: Expense[]; payments: Payment[]; payers: Named[] }) {
+export function AdminMoney({ t, locale, job, meId, vault, account: a, expenses, payments, payers }: { t: PortalDict; locale: Locale; job: Job; meId: string; vault: number; account: Account; expenses: Expense[]; payments: Payment[]; payers: Named[] }) {
   const w = t.work;
   const waiting = expenses.filter((e) => !e.confirmed);
   const loss = a.profit !== null && a.profit < 0;
@@ -163,7 +193,7 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
         )}
         <div className="mt-3 space-y-1 text-sm text-white/75">
           {a.price === null && <p>{w.noPrice}</p>}
-          {a.price !== null && <p>{a.collector ? <>{w.collectedBy}: <b><bdi>{a.collector.name}</bdi></b></> : w.noCollector}</p>}
+          {a.price !== null && <p>{w.collectedBy}: <b><bdi>{a.collector?.name ?? w.vault}</bdi></b></p>}
           {loss && <p>{w.lossNote}</p>}
           {a.price !== null && job.status !== "done" && <p>{w.provisional}</p>}
           {waiting.length > 0 && <p className="font-bold text-amber-300">{w.waitingSum}: <Money v={waiting.reduce((n, e) => n + e.amount, 0)} t={t} /></p>}
@@ -175,8 +205,9 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
                 <input type="hidden" name="jobId" value={job.id} />
                 <label className="label" htmlFor="price">{w.priceField}</label>
                 <input key={a.price} id="price" name="price" required inputMode="decimal" dir="ltr" maxLength={16} defaultValue={a.price === null ? "" : plainAmount(a.price)} className="field text-start" />
-                <fieldset key={a.collector?.id ?? "none"}><legend className="label">{w.collector}</legend>
+                <fieldset key={a.collector?.id ?? (a.price === null ? "none" : "vault")}><legend className="label">{w.collector}</legend>
                   <div className="flex flex-wrap gap-2">
+                    <label className="chip"><input type="radio" name="priceTo" value="vault" required defaultChecked={a.price !== null && !a.collector} className="sr-only" />{w.vault}</label>
                     {(a.collector && !payers.some((p) => p.id === a.collector?.id) ? [...payers, { id: a.collector.id, fullName: a.collector.name }] : payers).map((p) => <label key={p.id} className="chip"><input type="radio" name="priceTo" value={p.id} required defaultChecked={a.collector?.id === p.id} className="sr-only" />{p.fullName}</label>)}
                   </div>
                   <p className="mt-1.5 text-xs text-ink-500">{w.collectorHint}</p></fieldset>
@@ -198,7 +229,7 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
             </ActionForm>
           )}
         </div>
-        <ExpenseList t={t} locale={locale} jobId={job.id} expenses={expenses} payers={payers} workers={job.workers} />
+        <ExpenseList t={t} locale={locale} jobId={job.id} meId={meId} vault={vault} expenses={expenses} payers={payers} workers={job.workers} />
       </section>
 
       <section className="card mt-6 p-5 sm:p-6" aria-labelledby="acc">
@@ -217,20 +248,22 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
                   <div className="flex justify-between gap-3"><dt>{w.profitShare}{r.share !== null && <> (<span className="ltr-isolate">{r.share / 100}%</span>)</>}</dt><dd>{a.profit === null ? "—" : <Money v={r.profit} t={t} />}</dd></div>
                   <div className="flex justify-between gap-3"><dt>{w.received}</dt><dd><Money v={r.received} t={t} /></dd></div>
                   {r.advance > 0 && <div className="flex justify-between gap-3"><dt>{w.advance}</dt><dd><Money v={r.advance} t={t} /></dd></div>}
+                  {r.unreturned > 0 && <div className="flex justify-between gap-3 font-bold text-red-700"><dt>{w.unreturned}</dt><dd><Money v={r.unreturned} t={t} /></dd></div>}
                 </dl>
-                {r.owed > 0 && (
+                {r.payable > 0 && (
                   <div className="mt-3">
                     <Fold label={w.pay} className="btn btn-dark !py-2 !text-sm">
                       <ActionForm action={addPaymentAction} className="space-y-3" submitLabel={t.common.save} closeOnSuccess>
                         <input type="hidden" name="jobId" value={job.id} /><input type="hidden" name="userId" value={r.id} />
                         <fieldset><legend className="label">{w.giver}</legend>
                           <div className="flex flex-wrap gap-2">
+                            <label className="chip"><input type="radio" name="paidFrom" value="vault" required className="sr-only" />{w.vault}</label>
                             {payers.filter((p) => p.id !== r.id).map((p) => <label key={p.id} className="chip"><input type="radio" name="paidFrom" value={p.id} required className="sr-only" />{p.fullName}</label>)}
                           </div>
                           <p className="mt-1.5 text-xs text-ink-500">{w.giverHint}</p></fieldset>
-                        <div key={r.owed}><label className="label" htmlFor={`pay-${r.id}`}>{w.amount}</label>
-                          <input id={`pay-${r.id}`} name="amount" required inputMode="decimal" dir="ltr" maxLength={16} defaultValue={plainAmount(r.owed)} className="field text-start" />
-                          <QuickPick target={`pay-${r.id}`} options={[{ value: plainAmount(r.owed), label: w.full }, { value: plainAmount(Math.ceil(r.owed / 2)), label: w.half }]} /></div>
+                        <div key={r.payable}><label className="label" htmlFor={`pay-${r.id}`}>{w.amount}</label>
+                          <input id={`pay-${r.id}`} name="amount" required inputMode="decimal" dir="ltr" maxLength={16} defaultValue={plainAmount(r.payable)} className="field text-start" />
+                          <QuickPick target={`pay-${r.id}`} options={[{ value: plainAmount(r.payable), label: w.full }, { value: plainAmount(Math.ceil(r.payable / 2)), label: w.half }]} /></div>
                         <div><label className="label" htmlFor={`payd-${r.id}`}>{w.date}</label><input id={`payd-${r.id}`} name="date" type="date" dir="ltr" required defaultValue={algeriaDay()} className="field text-start" /></div>
                       </ActionForm>
                     </Fold>
@@ -247,7 +280,7 @@ export function AdminMoney({ t, locale, job, account: a, expenses, payments, pay
             <ul>
               {payments.map((p) => (
                 <li key={p.id} className="mt-2 flex flex-wrap items-center justify-between gap-3 text-sm">
-                  <span><b>{p.name}</b> · <Money v={p.amount} t={t} /> · {fmtDate(p.date, locale)}<span className="block text-ink-500">{p.fromName ? <>{w.from}: <bdi>{p.fromName}</bdi></> : w.fromCompany}</span></span>
+                  <span><b>{p.name}</b> · <Money v={p.amount} t={t} /> · {fmtDate(p.date, locale)}<span className="block text-ink-500">{w.from}: <bdi>{p.fromName ?? w.vault}</bdi>{p.expense && <> · {w.payback}: <bdi>{p.expense}</bdi></>}</span></span>
                   <ActionForm action={deletePaymentAction} submitLabel={t.common.delete} submitClassName={small} confirm={w.confirmDeletePayment} inline><input type="hidden" name="id" value={p.id} /></ActionForm>
                 </li>
               ))}
@@ -288,7 +321,7 @@ export function WorkerMoney({ t, locale, job, meId, canAdd, money, expenses, lab
       <section className="card mt-6 p-5 sm:p-6" aria-labelledby="mine">
         <h2 id="mine" className="mb-3 text-lg font-extrabold">{w.myExpenses}</h2>
         {canAdd && <AddExpense t={t} jobId={job.id} workers={others} />}
-        <ExpenseList t={t} locale={locale} jobId={job.id} expenses={expenses} workers={others} />
+        <ExpenseList t={t} locale={locale} jobId={job.id} meId={meId} expenses={expenses} workers={others} />
       </section>
     </>
   );
