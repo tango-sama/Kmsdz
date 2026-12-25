@@ -172,4 +172,6 @@ export const SCHEMA_STATEMENTS: string[] = [
       alter table jobs add column if not exists price_to uuid references users(id) on delete restrict;
     end if;
   end $$`,
+  // the first administrator used to be called "Administrateur"; use the username until a real name is entered
+  `update users set full_name = initcap(username) where role = 'admin' and full_name = 'Administrateur'`,
 ];

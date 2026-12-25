@@ -4,7 +4,7 @@ import { useTestDb, getDb } from "../src/lib/db/index.ts";
 import { login, ensureBootstrapAdmin } from "../src/lib/auth/login.ts";
 import { getActorByToken, deleteSession } from "../src/lib/auth/session.ts";
 import { hashPassword, verifyPassword, passwordProblem, generatePassword } from "../src/lib/auth/password.ts";
-import { changeOwnPassword, createUser, deleteUser, listUsers, resetPassword, setActive } from "../src/lib/portal/users.ts";
+import { renameUser, changeOwnPassword, createUser, deleteUser, listUsers, resetPassword, setActive } from "../src/lib/portal/users.ts";
 import { createJob, deleteJob, getJob, listJobs, setJobStatus, updateJob } from "../src/lib/portal/jobs.ts";
 import { createFile, deleteFile, getFileForDownload, getFileMeta, listFiles } from "../src/lib/portal/files.ts";
 import { addComment, createPost, deleteComment, deletePost, listPosts, setPinned } from "../src/lib/portal/news.ts";
@@ -278,5 +278,23 @@ describe("news exchange", () => {
     const p = await createPost(a, { body: "Je pars bientôt" });
     await deleteUser(admin, a.id);
     assert.equal((await listPosts()).some((x) => x.id === p), false);
+  });
+});
+
+describe("names", () => {
+  it("the first administrator is named after the username, and only admins can change a name", async () => {
+    const db = await getDb();
+    const { SCHEMA_STATEMENTS } = await import("../src/lib/db/schema.ts");
+    const a = admin;
+    const nameOf = async (id: string) => (await db.query<{ full_name: string }>("select full_name from users where id = $1", [id]))[0].full_name;
+    assert.equal(a.fullName, "Boss");
+    await db.query("update users set full_name = 'Administrateur' where id = $1", [a.id]);
+    for (const q of SCHEMA_STATEMENTS) await db.query(q);
+    assert.equal(await nameOf(a.id), "Boss", "the old placeholder is replaced on an existing database");
+    await renameUser(a, a.id, "  Samir Haddad ");
+    for (const q of SCHEMA_STATEMENTS) await db.query(q);
+    assert.equal(await nameOf(a.id), "Samir Haddad", "a chosen name is kept");
+    await assert.rejects(() => renameUser(a, a.id, " "), (e: unknown) => e instanceof PortalError && e.code === "VALIDATION");
+    await assert.rejects(() => renameUser({ ...a, role: "worker" }, a.id, "Pirate"), (e: unknown) => e instanceof PortalError && e.code === "FORBIDDEN");
   });
 });

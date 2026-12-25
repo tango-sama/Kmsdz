@@ -150,7 +150,7 @@ export const portalAr = {
     noCustomers: "لا يوجد زبائن مسجّلون بعد.",
     title: "إدارة المستخدمين",
     lead: "أنشئ حسابات العمال، أعد تعيين كلمات المرور وعطّل الحسابات.",
-    add: "إضافة مستخدم",
+    add: "إضافة مستخدم", rename: "تعديل الاسم",
     fields: { fullName: "الاسم الكامل", username: "اسم المستخدم", role: "الدور" },
     usernameHint: "أحرف لاتينية صغيرة وأرقام فقط (3 إلى 32)، مثال: ahmed.b",
     status: "الحالة", active: "نشط", disabled: "معطّل", lastLogin: "آخر دخول", never: "لم يدخل بعد", created: "تاريخ الإنشاء",

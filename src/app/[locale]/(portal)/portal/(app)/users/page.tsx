@@ -1,12 +1,12 @@
 import { notFound } from "next/navigation";
-import { Download, KeyRound, Trash2, UserCheck, UserPlus, UserX } from "lucide-react";
+import { Download, KeyRound, Pencil, Trash2, UserCheck, UserPlus, UserX } from "lucide-react";
 import { getPortalDict, fmtDate } from "@/i18n/portal";
 import { isLocale } from "@/i18n/config";
 import { requireAdmin } from "@/lib/auth/server";
 import { listUsers } from "@/lib/portal/users";
 import { ActionForm } from "@/components/portal/action-form";
 import { PageTitle, Pill } from "@/components/portal/bits";
-import { createUserAction, deleteUserAction, resetPasswordAction, setActiveAction } from "../../actions";
+import { createUserAction, deleteUserAction, renameUserAction, resetPasswordAction, setActiveAction } from "../../actions";
 
 export default async function UsersPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
@@ -33,6 +33,14 @@ export default async function UsersPage({ params }: { params: Promise<{ locale: 
                   {x.mustChangePassword && <Pill tone="bg-amber-50 text-amber-800 ring-amber-200">{u.mustChange}</Pill>}
                 </div>
               </div>
+              <details className="mt-3">
+                <summary className="btn btn-outline w-fit cursor-pointer list-none !py-2 !text-sm [&::-webkit-details-marker]:hidden"><Pencil className="h-4 w-4" aria-hidden />{u.rename}</summary>
+                <ActionForm action={renameUserAction} className="mt-3 max-w-md space-y-3" submitLabel={t.common.save} closeOnSuccess>
+                  <input type="hidden" name="id" value={x.id} />
+                  <label className="label" htmlFor={`name-${x.id}`}>{u.fields.fullName}</label>
+                  <input key={x.fullName} id={`name-${x.id}`} name="fullName" required minLength={2} maxLength={80} defaultValue={x.fullName} className="field" />
+                </ActionForm>
+              </details>
               {!self && (
                 <div className="mt-4 flex flex-wrap items-start gap-2 border-t border-ink/10 pt-3">
                   <ActionForm action={resetPasswordAction} className="max-w-full" submitLabel={<><KeyRound className="h-4 w-4" aria-hidden />{u.reset}</>} submitClassName="btn btn-outline !py-2 !text-sm" confirm={u.confirmReset}>

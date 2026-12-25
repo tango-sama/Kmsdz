@@ -152,7 +152,7 @@ export const portalFr: PortalDict = {
     noCustomers: "Aucun client inscrit pour le moment.",
     title: "Gestion des utilisateurs",
     lead: "Créez les comptes des employés, réinitialisez les mots de passe et désactivez les comptes.",
-    add: "Ajouter un utilisateur",
+    add: "Ajouter un utilisateur", rename: "Modifier le nom",
     fields: { fullName: "Nom complet", username: "Nom d'utilisateur", role: "Rôle" },
     usernameHint: "Lettres minuscules et chiffres uniquement (3 à 32), ex. ahmed.b",
     status: "Statut", active: "Actif", disabled: "Désactivé", lastLogin: "Dernière connexion", never: "Jamais connecté", created: "Créé le",

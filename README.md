@@ -134,7 +134,7 @@ URL: `https://www.kms-dz.com/ar/portal` (French: `/fr/portal`) — linked discre
 1. Vercel → your project → **Storage → Create Database → Neon (Postgres)** → connect to the project. This sets `DATABASE_URL` automatically. (Any Postgres works; Neon's free tier is plenty.)
 2. Add env vars `ADMIN_USERNAME` (e.g. `boss`) and `ADMIN_PASSWORD` (a temporary password, 8+ chars). Redeploy.
 3. Open `/ar/portal`, sign in with them. You are **forced to choose a new password**; then remove `ADMIN_PASSWORD` from Vercel (it is only used while there are no users).
-4. *Users* page → add each worker. The generated temporary password is shown **once** — give it to the worker (they must change it at first login).
+4. *Users* page → add each worker (names, yours included, can be corrected there later). The generated temporary password is shown **once** — give it to the worker (they must change it at first login).
 5. Tables are created automatically; there is nothing to migrate.
 
 ### Local preview on your PC
@@ -172,7 +172,7 @@ No certifications, licences, project references, testimonials, statistics or com
 
 ## 5. Tests & quality
 
-`npm test` runs 111 tests (incl. the worker portal: login/lockout/sessions, per-worker visibility, file authorisation, news permissions, SQL-injection attempts) and, before them, API behaviour with a mocked Google (success, header creation, duplicates, 500/403/auth failures,
+`npm test` runs 112 tests (incl. the worker portal: login/lockout/sessions, per-worker visibility, file authorisation, news permissions, SQL-injection attempts) and, before them, API behaviour with a mocked Google (success, header creation, duplicates, 500/403/auth failures,
 honeypot, too-fast, validation, consent, rate limit, formula injection, file sniffing, contact form), Algerian phone rules, i18n key parity.
 Also verified in a real browser (Chromium): RTL/LTR layouts at phone/desktop widths with no horizontal overflow, step validation messages
 in Arabic, file rejection, failure state on a non-configured server (no confirmation shown), success → confirmation, language switch + cookie.

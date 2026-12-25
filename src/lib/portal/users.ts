@@ -58,6 +58,17 @@ export async function createUser(actor: Actor, input: { username: string; fullNa
   return { id: rows[0].id, tempPassword };
 }
 
+/** Corrects the name shown for an account. The username, used to sign in, stays the same. */
+export async function renameUser(actor: Actor, userId: string, fullName: string) {
+  assertAdmin(actor);
+  if (!isUuid(userId)) throw new PortalError("NOT_FOUND");
+  const name = createSchema.shape.fullName.safeParse(fullName);
+  if (!name.success) throw new PortalError("VALIDATION");
+  const db = await getDb();
+  const rows = await db.query("update users set full_name = $2 where id = $1 returning id", [userId, name.data]);
+  if (!rows[0]) throw new PortalError("NOT_FOUND");
+}
+
 async function activeAdminCount(excludeId?: string): Promise<number> {
   const db = await getDb();
   const [r] = await db.query<{ c: number }>(

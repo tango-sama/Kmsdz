@@ -119,6 +119,17 @@ export async function resetPasswordAction(_: ActionState, fd: FormData): Promise
   }
 }
 
+export async function renameUserAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const locale = localeOf(fd);
+  try {
+    await users.renameUser(await requireAdmin(locale), str(fd, "id"), str(fd, "fullName"));
+    refresh(locale);
+    return done();
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function setActiveAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const locale = localeOf(fd);
   try {

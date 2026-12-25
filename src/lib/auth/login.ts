@@ -35,8 +35,8 @@ export async function ensureBootstrapAdmin() {
   if (!username || !password) throw new PortalError("NOT_CONFIGURED");
   await db.query(
     `insert into users (username, full_name, role, password_hash, must_change_password)
-     values ($1, $2, 'admin', $3, true) on conflict (username) do nothing`,
-    [username, "Administrateur", await hashPassword(password)],
+     values ($1, initcap($1::text), 'admin', $2, true) on conflict (username) do nothing`,
+    [username, await hashPassword(password)],
   );
 }
 
